@@ -506,7 +506,7 @@ async function processGmailJob(env, email, job, access, now) {
         changes.push(statement(env.DB, 'DELETE FROM gmail_jobs WHERE email=? AND message_id=?', email, job.message_id));
         changes.push(statement(env.DB, 'DELETE FROM processing_errors WHERE agent_id=? AND message_id=?', email, job.message_id));
         await env.DB.batch(changes);
-        if (report) {
+        if (report && !env.GMAIL_QUEUE) {
           try { await advancePortfolioImports(env, email, 3); }
           catch { console.error('Portfolio import will be retried.'); }
         }

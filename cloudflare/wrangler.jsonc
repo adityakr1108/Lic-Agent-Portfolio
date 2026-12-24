@@ -17,7 +17,7 @@
   }],
   "queues": {
     "producers": [{ "binding": "GMAIL_QUEUE", "queue": "lic-gmail-imports" }],
-    "consumers": [{ "queue": "lic-gmail-imports", "max_batch_size": 1, "max_batch_timeout": 1, "max_concurrency": 5, "max_retries": 3 }]
+    "consumers": [{ "queue": "lic-gmail-imports", "max_batch_size": 1, "max_batch_timeout": 1, "max_concurrency": 10, "max_retries": 3 }]
   },
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
