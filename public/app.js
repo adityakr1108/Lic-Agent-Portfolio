@@ -671,7 +671,7 @@ function fundNavDates() {
 function fundNavPage() {
   return heading('Fund NAV', 'Daily unit-linked fund values published by LIC.')
     + '<section class="panel search-section"><div id="nav-meta">' + fundNavMeta() + '</div>'
-    + '<p class="detail-copy">The scheduler checks LIC every six hours. Each published NAV date is saved for history. '
+    + '<p class="detail-copy">The scheduler checks LIC every 15 days. Each collected NAV date is saved for history. '
     + '<a href="https://licindia.in/plan-nav1" target="_blank" rel="noopener noreferrer">Official LIC source</a></p></section>'
     + '<section class="panel"><div class="panel-head"><div><h2>Fund values</h2><p>Search by plan, fund or SFIN.</p></div></div>'
     + '<div class="toolbar nav-filters"><label>Search<input id="nav-search" type="search" value="' + esc(navQuery) + '" placeholder="Plan number, name or SFIN"></label>'

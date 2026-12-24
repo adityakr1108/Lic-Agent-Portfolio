@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { parseNav, runNavTick, navRoute } from '../src/nav.js';
+import { parseNav, runNavTick, navRoute, NAV_INTERVAL } from '../src/nav.js';
 
 const html = `<html><body><label>NAV FOR THE DATE : 24/12/2026</label><table>
   <tr><td colspan="2">Plan Name(Number)</td><td colspan="4">Launch Date</td></tr>
@@ -46,17 +46,18 @@ test('scheduler retains dates and revisions, deduplicates, and preserves data on
   try {
     assert.equal(await runNavTick(db, now, async () => feed), true);
     assert.equal(await runNavTick(db, now + 1, async () => { throw Error(); }), false);
-    const next = now + 6 * 3600000;
+    const next = now + NAV_INTERVAL;
+    assert.equal(await runNavTick(db, next - 1, async () => { throw Error('too early'); }), false);
     const changed = { ...feed, rows: rows.map(r => ({ ...r, nav: '61.0000' })) };
     assert.equal(await runNavTick(db, next, async () => changed), true);
-    assert.equal(await runNavTick(db, next + 6 * 3600000, async () => feed), true);
+    assert.equal(await runNavTick(db, next + NAV_INTERVAL, async () => feed), true);
     const res = await navRoute(db, new URL('https://example.test/api/nav?q=172'));
     const body = await res.json();
     assert.equal(body.rows.length, 50);
     assert.equal(body.more, true);
     const history = await navRoute(db, new URL('https://example.test/api/nav/history?plan=172&sfin=' + rows[0].sfin));
     assert.equal((await history.json()).rows[0].nav, '60.2617');
-    assert.equal(await runNavTick(db, next + 12 * 3600000, async () => { throw Error('offline'); }), false);
+    assert.equal(await runNavTick(db, next + 2 * NAV_INTERVAL, async () => { throw Error('offline'); }), false);
     assert.equal(db.db.prepare('SELECT COUNT(*) AS n FROM nav_snapshots').get().n, 2);
     assert.equal(db.db.prepare('SELECT last_error FROM nav_scheduler').get().last_error, 'offline');
     assert.equal((await navRoute(db, new URL('https://example.test/api/nav/history?plan=x'))).status, 400);

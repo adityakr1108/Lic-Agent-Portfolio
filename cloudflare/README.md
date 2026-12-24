@@ -44,11 +44,11 @@ Review the [Google Workspace user data policy](https://developers.google.com/wor
 ## Fund NAV scheduler
 
 The Worker checks the public [LIC Plan NAV page](https://licindia.in/plan-nav1)
-every six hours using its linked daily NAV feed. It records the date supplied by
+every 15 days using its linked daily NAV feed. It records the date supplied by
 LIC, plan number, fund, SFIN, face value, NAV, repurchase and sale values.
 Unchanged snapshots are deduplicated. Corrections for the same date are retained.
 Failed checks keep the previous data and retry after 30 minutes. The feed does
-not backfill dates before the scheduler started.
+not backfill dates between checks or before the scheduler started.
 
 Apply D1 migration `0014_fund_nav.sql` before deploying the Worker. The
 existing minute cron drives the scheduler. **Fund NAV** shows saved values,

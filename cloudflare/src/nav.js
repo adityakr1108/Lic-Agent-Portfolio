@@ -3,6 +3,7 @@ import { digest } from './source.js';
 
 export const NAV_SOURCE = 'https://services.licindia.in/LICEPS/portlets/visitor/CurrentNAV/CurrentNAVDay/CurrentNAVDayController.jpf';
 const HOUR = 3600000;
+export const NAV_INTERVAL = 15 * 24 * HOUR;
 const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
 function isoDate(s) {
   const m = clean(s).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -88,7 +89,7 @@ export async function runNavTick(db, now = Date.now(), fetchFeed = fetchNav) {
           json_extract(value,'$.nav'),json_extract(value,'$.repurchase'),json_extract(value,'$.sale') FROM json_each(?)`,
         id, JSON.stringify(feed.rows))] : []),
       stmt(db, `UPDATE nav_scheduler SET current_snapshot_id=?,last_checked_at=?,next_check_at=?,last_error=NULL,
-        lease_token=NULL,lease_until=0 WHERE id=1 AND lease_token=?`, id, now, now + 6 * HOUR, token)
+        lease_token=NULL,lease_until=0 WHERE id=1 AND lease_token=?`, id, now, now + NAV_INTERVAL, token)
     ]);
     return true;
   } catch (error) {
