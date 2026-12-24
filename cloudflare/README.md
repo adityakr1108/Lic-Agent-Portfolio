@@ -7,6 +7,7 @@ The Worker serves the agent application and uses D1 for accounts, encrypted Gmai
 1. Configure a Google Cloud OAuth **Web application** client with both redirect URIs on the deployed hostname:
    - `https://YOUR_HOST/auth/signin/callback` for Google-only sign-in
    - `https://YOUR_HOST/auth/google/callback` for the separate Gmail connection
+   - The production hostname is `agentfolio.adityakr1108.tech`. Open the app at that hostname.
 2. Enable the Gmail API and configure the consent screen. In Testing, add each test user. Gmail linking requests `gmail.readonly`. Sign-in requests `openid email`. Google may require restricted-scope verification and a security assessment for production.
 3. Verify `adityakr1108.tech` with Resend and configure its required DNS records. OTP emails are sent from `no-reply@adityakr1108.tech` through Resend. Create a restricted sending API key.
 4. Set Worker secrets using `npx wrangler secret put NAME` from this directory. Keep them out of Git:
