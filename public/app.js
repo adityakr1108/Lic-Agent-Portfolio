@@ -35,6 +35,7 @@ let period = 'month';
 let search = '';
 let statusFilter = 'All';
 let busy = false;
+let cloudSyncTimer;
 let selectedId = null;
 let lastFocus = null;
 let toastTimer;
@@ -87,7 +88,9 @@ function heading(title, subtitle, actions = '') {
   return `<div class="page-heading"><div><h1>${title}</h1><p class="subtitle">${subtitle}</p></div>${actions}</div>`;
 }
 function mainAction() {
-  if (state.cloud) return `<button class="primary" data-page="gmail">${icon('mail')}Connect Gmail</button>`;
+  if (state.cloud) return state.connected
+    ? `<button class="primary" data-action="cloud-sync" ${busy || cloudGmail?.syncing ? 'disabled' : ''}>${icon('refresh')}${cloudGmail?.syncing ? 'Syncing Gmail…' : 'Sync Gmail'}</button>`
+    : `<button class="primary" data-page="gmail">${icon('mail')}Connect Gmail</button>`;
   return `<button class="primary" data-action="gmail-action" ${busy ? 'disabled' : ''}>${icon(state.connected ? 'refresh' : 'link')}${actionLabel()}</button>`;
 }
 function accountPage() {
@@ -250,7 +253,8 @@ function gmailPage() {
         + '<p>Last sync: ' + (cloudGmail?.lastSync ? esc(new Date(cloudGmail.lastSync).toLocaleString()) : 'Waiting for first sync') + ' · ' + (cloudGmail?.pending || 0) + ' queued messages</p>'
         + '<p>' + (cloudGmail?.imported || 0) + ' imported reports' + (cloudGmail?.scanning ? ' · Scanning older messages' : '') + '</p>'
         + (cloudGmail?.error ? '<p class="catalog-warning">' + esc(cloudGmail.error) + '</p>' : '')
-        + '<div class="toolbar"><button class="secondary" data-page="reports">View reports</button><button class="secondary" data-action="cloud-disconnect">Disconnect and delete imported data</button></div>'
+        + '<p>Gmail sync also runs automatically every 3 days.</p>'
+        + '<div class="toolbar"><button class="primary" data-action="cloud-sync" ' + (busy || cloudGmail?.syncing ? 'disabled' : '') + '>' + icon('refresh') + (cloudGmail?.syncing ? 'Syncing Gmail…' : 'Sync Gmail') + '</button><button class="secondary" data-page="reports">View reports</button><button class="secondary" data-action="cloud-disconnect">Disconnect and delete imported data</button></div>'
         + privacySettings() + syncHistory()
       : state.configured
         ? '<button class="primary" data-action="authorize">Authorize with Google</button>'
@@ -393,6 +397,8 @@ async function loadCloudReports(offset = 0) {
     if (!state.connected || state.account !== account || loadId !== cloudLoadId) return;
     cloudGmail = status;
     cloudReports = { ...result, offset, loaded: true };
+    clearTimeout(cloudSyncTimer);
+    if (status.syncing) cloudSyncTimer = setTimeout(() => loadCloudReports(cloudReports.offset), 15000);
     if (['reports', 'gmail', 'overview', 'payments', 'customers'].includes(page)) render();
   } catch (error) { toast(error.message); }
 }
@@ -592,6 +598,16 @@ async function gmailAction() {
   catch (e) { toast(e.message); }
   finally { busy = false; render(); }
 }
+async function cloudSync() {
+  if (busy || cloudGmail?.syncing) return;
+  busy = true; render();
+  try {
+    await api('/api/gmail/sync', {});
+    toast('Gmail sync requested. Reports will appear as they are imported.');
+    await loadCloudReports();
+  } catch (error) { toast(error.message); }
+  finally { busy = false; render(); }
+}
 document.addEventListener('click', async e => {
   const nav = e.target.closest('[data-page]');
   if (nav) { navigate(nav.dataset.page); return; }
@@ -620,6 +636,7 @@ document.addEventListener('click', async e => {
     try { await api('/api/auth/logout', {}); location.href = '/'; } catch (err) { toast(err.message); }
   }
   if (action === 'gmail-action') await gmailAction();
+  if (action === 'cloud-sync') await cloudSync();
   if (action === 'authorize') location.href = '/auth/google';
   if (action === 'cloud-disconnect') {
     if (!confirm('Disconnect Gmail and permanently delete this account’s imported reports from D1?')) return;
@@ -768,7 +785,7 @@ try {
   const auth = new URLSearchParams(location.search).get('auth');
   if (auth) {
     history.replaceState({}, '', '/');
-    if (auth === 'connected') { navigate('gmail'); toast('Gmail linked. Scheduled synchronization will import your reports.'); }
+    if (auth === 'connected') { navigate('gmail'); toast('Gmail linked. Your first sync has been requested.'); }
     else { toast(auth === 'unregistered' ? 'Sign up with your registered email first.' : auth === 'disconnect-first' ? 'Disconnect the current Gmail account first.' : 'Google authorization could not be completed. Check configuration or try again.'); }
   }
 } catch { main.innerHTML = '<div class="empty">Unable to load the workspace. Refresh to try again.</div>'; }

@@ -29,7 +29,7 @@ For local development copy `.dev.vars.example` to `.dev.vars`, add the secrets a
 
 ## Schedule
 
-The five-minute Worker trigger advances background batches. LIC policy crawling starts once on the last UTC day of each month and continues until complete or seven days elapse. Gmail cycles start every 72 hours on a UTC epoch-aligned schedule. Each cycle drains the sender-filtered queue, with retries and history cursors. Newly linked accounts wait for the next cycle unless a cycle is already running. Users have no manual refresh endpoint.
+The five-minute Worker trigger advances background batches. LIC policy crawling starts once on the last UTC day of each month and continues until complete or seven days elapse. Gmail cycles start every 72 hours on a UTC epoch-aligned schedule. Each cycle drains the sender-filtered queue, with retries and history cursors. Users can also select Sync Gmail at any time. Linking Gmail requests the first sync immediately. Pending work continues through the Worker trigger, with retry backoff preserved.
 
 The sender is `automailer.sdc@licindia.com`. Matching From headers alone do not authenticate a message. PDF text and explicitly labelled fields produce review drafts. Confirmed records populate the dashboard. No format-specific LIC parser has been validated against real PDFs.
 

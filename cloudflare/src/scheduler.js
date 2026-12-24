@@ -1,5 +1,5 @@
 import { runTick } from './pipeline.js';
-import { runGmailTick } from './gmail.js';
+import { runGmailTick, advanceManualSync } from './gmail.js';
 import { SOURCES } from './source.js';
 
 const DAY = 86400000;
@@ -32,6 +32,10 @@ export async function scheduledWork(env, now = Date.now()) {
   }
   // A new Gmail cycle starts every 72 hours, anchored to UTC epoch days.
   const cycle = Math.floor(now / (3 * DAY));
+  const manual = await one(db, `SELECT email FROM gmail_accounts WHERE manual_requested_at IS NOT NULL
+    AND next_sync_at<=? AND lease_until<=? AND email IN (SELECT gmail_email FROM gmail_links)
+    ORDER BY manual_requested_at LIMIT 1`, now, now);
+  if (manual) await advanceManualSync(env, manual.email, now);
   state = await one(db, 'SELECT * FROM scheduler_state WHERE id=1');
   if (state.gmail_cycle < cycle) {
     await db.batch([

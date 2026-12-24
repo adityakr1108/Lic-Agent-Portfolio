@@ -208,7 +208,7 @@ async function extractReport(access, id, env, agent, settings) {
     warnings: pdfs.length > 2 ? ['Only the first two PDFs were extracted.'] : [], hints: reportHints(text) };
 }
 
-export async function gmailRoute(request, env) {
+export async function gmailRoute(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
   if (path === '/auth/google' && request.method === 'GET') {
@@ -254,8 +254,10 @@ export async function gmailRoute(request, env) {
         statement(env.DB, 'UPDATE gmail_accounts SET access_cipher=?,access_expires=? WHERE email=?',
           await seal(env, credentials.access_token, 'access:' + email), Date.now() + (Number(credentials.expires_in) || 3600) * 1000, email),
         statement(env.DB, 'INSERT OR IGNORE INTO gmail_links(registered_email,gmail_email) VALUES (?,?)', registered, email),
-        statement(env.DB, 'INSERT INTO gmail_sessions VALUES (?,?,?)', await sha(sid), email, Date.now() + 7 * DAY)
+        statement(env.DB, 'INSERT INTO gmail_sessions VALUES (?,?,?)', await sha(sid), email, Date.now() + 7 * DAY),
+        statement(env.DB, 'UPDATE gmail_accounts SET manual_requested_at=? WHERE email=?', Date.now(), email)
       ]);
+      if (ctx) ctx.waitUntil(advanceManualSync(env, email));
       return redirect('/?auth=connected', [clear, cookie(COOKIE, sid, 7 * 86400)]);
     } catch { return redirect('/?auth=failed', [clear]); }
   }
@@ -266,11 +268,21 @@ export async function gmailRoute(request, env) {
     return reply({ error: 'Invalid request origin.' }, 403);
   }
   if (path === '/api/gmail/status' && request.method === 'GET') {
-    const account = await one(env.DB, 'SELECT last_sync_at,last_error,scan_started FROM gmail_accounts WHERE email=?', email);
+    const account = await one(env.DB, 'SELECT last_sync_at,last_error,scan_started,manual_requested_at,lease_until FROM gmail_accounts WHERE email=?', email);
     const count = await one(env.DB, 'SELECT COUNT(*) AS n FROM gmail_jobs WHERE email=?', email);
     const imported = await one(env.DB, 'SELECT COUNT(*) AS n FROM gmail_reports WHERE email=?', email);
     return reply({ account: email, lastSync: account?.last_sync_at, error: account?.last_error, pending: count?.n || 0,
-      scanning: Boolean(account?.scan_started), imported: imported?.n || 0 });
+      scanning: Boolean(account?.scan_started), syncing: Boolean(account?.manual_requested_at),
+      running: (account?.lease_until || 0) > Date.now(), imported: imported?.n || 0 });
+  }
+  if (path === '/api/gmail/sync' && request.method === 'POST') {
+    const now = Date.now();
+    // Preserve retry backoff and avoid starting duplicate work while a request is pending.
+    await statement(env.DB, `UPDATE gmail_accounts SET manual_requested_at=?,
+      next_sync_at=CASE WHEN failures=0 AND lease_until<=? THEN 0 ELSE next_sync_at END
+      WHERE email=? AND manual_requested_at IS NULL`, now, now, email).run();
+    if (ctx) ctx.waitUntil(advanceManualSync(env, email));
+    return reply({ queued: true });
   }
   if (path === '/api/gmail/reports' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(100000, Number(url.searchParams.get('offset')) || 0));
@@ -322,6 +334,18 @@ export async function gmailState(request, env) {
   const account = await one(env.DB, 'SELECT last_sync_at,last_error FROM gmail_accounts WHERE email=?', email);
   return { cloud: true, signedIn: true, registered, configured: true, connected: true, account: email, mode: 'cloud', rows: [],
     lastSync: account?.last_sync_at ? new Date(account.last_sync_at).toISOString() : null, error: account?.last_error || null };
+}
+
+// A request survives Worker restarts and is advanced by the cron trigger until drained.
+export async function advanceManualSync(env, email, now = Date.now()) {
+  const account = await one(env.DB, `SELECT manual_requested_at FROM gmail_accounts
+    WHERE email=? AND manual_requested_at IS NOT NULL AND next_sync_at<=? AND lease_until<=?`, email, now, now);
+  if (!account) return;
+  const result = await runGmailTick(env, now, email);
+  if (!result.synced) return;
+  await statement(env.DB, `UPDATE gmail_accounts SET manual_requested_at=NULL WHERE email=? AND manual_requested_at=?
+    AND scan_started IS NULL AND NOT EXISTS (SELECT 1 FROM gmail_jobs WHERE email=?)`,
+    email, account.manual_requested_at, email).run();
 }
 
 async function syncHistory(env, access, account, email) {

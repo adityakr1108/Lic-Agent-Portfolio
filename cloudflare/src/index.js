@@ -38,7 +38,7 @@ export default {
         return await portfolioRoute(request, env, await session(request, env));
       }
       if (url.pathname.startsWith('/auth/') || url.pathname.startsWith('/api/gmail/')) {
-        const response = await gmailRoute(request, env);
+        const response = await gmailRoute(request, env, ctx);
         if (response) return response;
       }
       if (url.pathname === '/api/state' && request.method === 'GET') {

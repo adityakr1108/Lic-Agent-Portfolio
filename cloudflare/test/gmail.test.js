@@ -7,6 +7,7 @@ import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, report
 import { labelledDrafts, draftStatements, portfolioRoute } from '../src/portfolio.js';
 import { authRoute, appSession } from '../src/auth.js';
 import { scheduledWork } from '../src/scheduler.js';
+import { seal } from '../src/vault.js';
 
 class D1 {
   constructor() {
@@ -16,6 +17,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0003_portfolio.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0004_schedule.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0005_accounts.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0006_manual_sync.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -29,6 +31,42 @@ class D1 {
   }
   async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
 }
+
+test('manual Gmail sync runs between scheduled cycles and requires an authenticated same-origin request', async () => {
+  const db = new D1(), original = globalThis.fetch;
+  const env = { DB: db, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret',
+    GOOGLE_REDIRECT_URI: 'https://app.example/auth/google/callback', GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const email = 'one@example.com', sid = 'test-session', now = Date.now();
+  db.db.prepare('INSERT INTO registrations VALUES (?,?,?)').run(email, 'test', now);
+  db.db.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(sid).digest('base64url'), email, now + 86400000);
+  db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,?)').run(email, email, now);
+  db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher,access_cipher,access_expires,next_sync_at) VALUES (?,?,?,?,?)')
+    .run(email, 'unused', await seal(env, 'access', 'access:' + email), now + 3600000, now + 86400000);
+  db.db.prepare('INSERT INTO gmail_links VALUES (?,?)').run(email, email);
+  db.db.prepare('UPDATE scheduler_state SET gmail_cycle=?,gmail_active=0').run(Math.floor(now / (3 * 86400000)));
+  let calls = 0;
+  globalThis.fetch = async input => {
+    calls++;
+    const url = new URL(input);
+    if (url.pathname.endsWith('/profile')) return Response.json({ historyId: '100' });
+    if (url.pathname.endsWith('/messages')) return Response.json({ messages: [] });
+    throw new Error('Unexpected request');
+  };
+  const request = headers => new Request('https://app.example/api/gmail/sync', { method: 'POST', headers });
+  const headers = { Cookie: '__Host-app_session=' + sid, Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' };
+  try {
+    assert.equal((await gmailRoute(request({}), env)).status, 401);
+    assert.equal((await gmailRoute(request({ ...headers, Origin: 'https://evil.example' }), env)).status, 403);
+    let work;
+    assert.equal((await gmailRoute(request(headers), env, { waitUntil(p) { work = p; } })).status, 200);
+    await work;
+    const account = db.db.prepare('SELECT manual_requested_at,last_sync_at FROM gmail_accounts WHERE email=?').get(email);
+    assert.equal(account.manual_requested_at, null);
+    assert.ok(account.last_sync_at);
+    assert.ok(calls >= 2);
+    assert.equal(db.db.prepare('SELECT gmail_active FROM scheduler_state').get().gmail_active, 0);
+  } finally { globalThis.fetch = original; db.db.close(); }
+});
 test('scheduler starts policy cycles on the last UTC day and gates Gmail cycles', async () => {
   const db = new D1(), original = globalThis.fetch;
   db.db.exec(readFileSync(new URL('../migrations/0001_catalog.sql', import.meta.url), 'utf8'));
