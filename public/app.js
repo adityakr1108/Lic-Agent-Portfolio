@@ -52,10 +52,11 @@ let schemeCategory = 'All categories';
 let schemeStatus = 'Listed';
 let schemePage = 1;
 let catalogTimer;
-let cloudReports = { reports: [], more: false, offset: 0, loaded: false };
 let cloudGmail = null;
 let cloudLoadId = 0;
-let reportSearchTimer;
+let globalSearchTimer;
+let globalSearchId = 0;
+let globalResults = { query: '', clients: [], loading: false, error: '' };
 let portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
 let portfolioLoadId = 0;
 let portfolioLoadingPage = null;
@@ -87,11 +88,11 @@ async function api(url, body) {
 }
 function navigate(next, keepSearch = false) {
   page = next;
-  if (!keepSearch) { search = ''; searchInput.value = ''; statusFilter = 'All'; }
+  if (!keepSearch) { search = ''; searchInput.value = ''; statusFilter = 'All'; clearTimeout(globalSearchTimer); globalSearchId++; }
   document.querySelector('#sidebar').classList.remove('open');
   render();
-  if (state.cloud && state.connected && ['reports', 'gmail'].includes(next)) loadCloudReports();
-  if (state.cloud && state.connected && ['overview', 'payments', 'customers', 'review', 'gmail'].includes(next)) loadPortfolio();
+  if (state.cloud && state.connected && ['profile'].includes(next)) loadSyncStatus();
+  if (state.cloud && state.connected && ['overview', 'payments', 'customers', 'profile'].includes(next)) loadPortfolio();
 }
 function actionLabel() { return state.connected ? (busy ? 'Syncing…' : 'Sync Gmail') : 'Connect Gmail'; }
 function heading(title, subtitle, actions = '') {
@@ -175,7 +176,7 @@ async function scanImage(file) {
 function mainAction() {
   if (state.cloud) return state.connected
     ? `<button class="primary" data-action="cloud-sync" ${busy || cloudGmail?.syncing ? 'disabled' : ''}>${icon('refresh')}${cloudGmail?.syncing ? 'Syncing Gmail…' : 'Sync Gmail'}</button>`
-    : `<button class="primary" data-page="gmail">${icon('mail')}Connect Gmail</button>`;
+    : `<button class="primary" data-page="profile">${icon('mail')}Connect Gmail</button>`;
   return `<button class="primary" data-action="gmail-action" ${busy ? 'disabled' : ''}>${icon(state.connected ? 'refresh' : 'link')}${actionLabel()}</button>`;
 }
 function accountPage() {
@@ -246,20 +247,16 @@ function paymentTable(rows, title, subtitle, viewAll = false) {
     </tr>`).join('')}</tbody></table></div>` : '<div class="empty">No matching payments found.</div>'}</section>`;
 }
 function overview() {
-  if (state.cloud && state.connected) {
+  if (state.cloud) {
     const s = portfolio.summary;
-    return heading('Portfolio overview', 'Your client, policy and premium activity in one workspace.', entryActions())
-      + '<section class="overview-banner"><div><span class="banner-label"><i></i> WORKSPACE CONNECTED</span><h2>Your portfolio workspace</h2>'
-      + '<p>Explore policyholder records and reports from your connected Gmail account.</p>'
-      + '<button class="banner-button" data-page="reports">Browse LIC reports ' + icon('arrow') + '</button></div>'
-      + '<div class="banner-art" aria-hidden="true">' + icon('shield') + '</div></section>'
+    return heading('Portfolio overview', 'Your clients, policies and upcoming premiums.', state.connected ? entryActions() : '')
+      + (!state.connected ? '<section class="workspace-notice"><div class="integration-badge">' + icon('mail') + '</div><div><strong>Connect Gmail to import LIC data</strong><p>Manage your connection from your profile.</p></div><button class="secondary" data-page="profile">Open profile</button></section>' : '')
       + '<div class="stats">'
-      + stat('Clients', s?.clients ?? '—', 'Imported records', 'users', 'purple')
-      + stat('Policies', s?.policies ?? '—', 'Imported records', 'wallet', 'teal')
+      + stat('Clients', s?.clients ?? '—', 'Client portfolios', 'users', 'purple')
+      + stat('Policies', s?.policies ?? '—', 'Policy records', 'wallet', 'teal')
       + stat('Upcoming due dates', s?.upcoming ?? '—', 'Next 30 days', 'clock', 'amber')
-      + stat('LIC reports', cloudGmail?.imported ?? '—', 'Source reports', 'book', 'purple')
       + '</div>' + upcomingTable(s?.dueWithin30Days || [])
-      + '<div class="toolbar"><button class="secondary" data-page="reports">Browse LIC reports</button></div>';
+      + '<div class="toolbar"><button class="secondary" data-page="customers">View clients ' + icon('arrow') + '</button><button class="secondary" data-page="payments">View payments ' + icon('arrow') + '</button></div>';
   }
   const rows = relevantRows();
   const total = sum(rows);
@@ -297,11 +294,10 @@ function filteredRows() {
 }
 function payments() {
   if (state.cloud && state.connected) {
-    return heading('Payments and commissions', 'Key information from your imported LIC reports.')
+    return heading('Payments and commissions', 'Premium and commission activity across your portfolio.')
       + activityTable(portfolio.activity || [])
       + '<div class="toolbar"><button class="secondary" data-action="activity-prev" ' + (portfolio.activityOffset ? '' : 'disabled') + '>Previous</button><button class="secondary" data-action="activity-next" ' + (portfolio.activityMore ? '' : 'disabled') + '>Next</button></div>'
-      + upcomingTable(portfolio.summary?.dueWithin30Days || [])
-      + '<div class="toolbar"><button class="secondary" data-page="reports">Browse source reports</button></div>';
+      + upcomingTable(portfolio.summary?.dueWithin30Days || []);
   }
   const statuses = [...new Set(state.rows.map(r => r.status))];
   return heading('Payments', 'Browse and review payment notifications.')
@@ -318,10 +314,10 @@ function activityTable(rows) {
     const n = Number(String(v).replace(/,/g, ''));
     return Number.isFinite(n) ? esc(money(n)) : esc(v);
   };
-  return '<section class="panel"><div class="panel-head"><div><h2>Imported activity</h2><p>Key fields from commission bills and premium due lists.</p></div></div>'
-    + '<div class="toolbar">' + [['all','All reports'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
+  return '<section class="panel"><div class="panel-head"><div><h2>Payment activity</h2><p>Premiums and commissions by policy.</p></div></div>'
+    + '<div class="toolbar">' + [['all','All activity'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
       '<button class="secondary" data-action="activity-kind" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + label + '</button>').join('') + '</div>'
-    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Client / description</th><th>Policy number</th><th>Plan / term</th><th>Due date / month</th><th>Premium</th><th>Commission</th><th>Report</th><th>Details</th></tr></thead><tbody>'
+    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy number</th><th>Plan / term</th><th>Due date / month</th><th>Premium</th><th>Commission</th><th>Activity type</th><th>Details</th></tr></thead><tbody>'
       + rows.map(r => {
         const f = r.fields || {};
         const commission = f.estimatedCommission != null && f.estimatedCommission !== '' ? 'Est. ' + amount(f.estimatedCommission) : amount(f.commissionAmount);
@@ -329,7 +325,7 @@ function activityTable(rows) {
           + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</td><td>' + amount(f.paidAmount ?? f.premiumAmount) + '</td><td>'
           + commission + '</td><td>' + value(r.type) + '</td><td><button class="text-button" data-entry="' + esc(r.id) + '">Details</button></td></tr>';
       }).join('')
-      + '</tbody></table></div>' : '<div class="empty">No structured activity imported yet.</div>') + '</section>';
+      + '</tbody></table></div>' : '<div class="empty">No payment activity found.</div>') + '</section>';
 }
 function openActivity(id) {
   const entry = (portfolio.activity || []).find(r => r.id === id);
@@ -347,8 +343,7 @@ function openActivity(id) {
     .map(k => [labels[k] || k, entry.fields[k]]).concat(Object.entries(entry.fields.extra || {}));
   document.querySelector('.drawer-head > span').textContent = 'IMPORTED ACTIVITY';
   document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(entry.type || 'LIC report') + '</h2>'
-    + '<dl class="detail-list">' + fields.map(([k,v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl>'
-    + '<button class="secondary" data-report="' + esc(entry.messageId) + '">Open source report</button>';
+    + '<dl class="detail-list">' + fields.map(([k,v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl>';
   overlay.hidden = false; document.querySelector('#close-drawer').focus();
 }
 function customers() {
@@ -359,7 +354,7 @@ function customers() {
         + portfolio.clients.map(c => '<tr tabindex="0" role="button" data-client="' + esc(c.id) + '"><td>' + esc(c.clientName) + '</td><td>'
           + esc(c.policies.map(p => p.policyNumber).join(', ') || '—') + '</td><td>'
           + esc(c.policies.map(p => p.dueDate || p.dueMonth).filter(Boolean).join(', ') || '—') + '</td><td>' + c.policies.length + '</td><td>Open</td></tr>').join('')
-        + '</tbody></table></div>' : '<div class="empty">No client names and policy numbers have been matched yet. Check the source reports and sync status.</div>') + '</section>'
+      + '</tbody></table></div>' : '<div class="empty">No client portfolios yet. Check Gmail sync in your profile.</div>') + '</section>'
       + '<div class="toolbar"><button class="secondary" data-action="clients-prev" ' + (portfolio.offset ? '' : 'disabled') + '>Previous</button>'
       + '<button class="secondary" data-action="clients-next" ' + (portfolio.more ? '' : 'disabled') + '>Next</button></div>';
   }
@@ -378,24 +373,26 @@ function customers() {
       <td>${person(name)}</td><td>${esc(rows[0].policy)}</td><td>${rows.length}</td><td>${dateLabel(rows[0].date)}</td><td class="row-arrow">${icon('chevron')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No customers found.</div>'}</section>`;
 }
 function gmailPage() {
-  if (state.cloud) return heading('Gmail connection', 'Import private LIC reports into Cloudflare D1.')
+  if (state.cloud) return heading('Profile & settings', 'Manage your account, Gmail connection and privacy preferences.')
+    + '<section class="panel profile-panel"><div class="avatar">LE</div><div><h2>My workspace</h2><p>' + esc(state.registered || 'Signed-in employee') + '</p></div>'
+    + '<button class="secondary" data-action="logout">Sign out</button></section>'
     + '<section class="panel integration-panel"><div class="integration-badge">' + icon('mail') + '</div>'
     + '<h2>' + (state.connected ? 'Gmail connected' : 'Connect your Gmail account') + '</h2>'
     + '<p>Read-only access imports messages from automailer.sdc@licindia.com. Your account must be approved by the workspace administrator. <a href="/privacy.html" target="_blank" rel="noopener">Read the privacy notice</a>.</p>'
     + (state.connected
       ? '<p>Connected as <strong>' + esc(state.account) + '</strong></p>'
         + '<p>Last sync: ' + (cloudGmail?.lastSync ? esc(new Date(cloudGmail.lastSync).toLocaleString()) : 'Waiting for first sync') + ' · ' + (cloudGmail?.pending || 0) + ' queued messages</p>'
-        + '<p>' + (cloudGmail?.imported || 0) + ' imported reports' + (cloudGmail?.scanning ? ' · Scanning older messages' : '') + '</p>'
-        + (cloudGmail?.portfolioPending ? '<p>Processing ' + cloudGmail.portfolioPending + ' reports into the portfolio.</p>' : '')
-        + (cloudGmail?.unrecognized ? '<p class="catalog-warning">' + cloudGmail.unrecognized + ' reports have no recognized table rows. Open the source reports to inspect their text.</p>' : '')
+        + (cloudGmail?.scanning ? '<p>Scanning older messages.</p>' : '')
+        + (cloudGmail?.portfolioPending ? '<p>Processing ' + cloudGmail.portfolioPending + ' messages into the portfolio.</p>' : '')
+        + (cloudGmail?.unrecognized ? '<p class="catalog-warning">' + cloudGmail.unrecognized + ' messages had no recognized policy rows.</p>' : '')
         + (cloudGmail?.error ? '<p class="catalog-warning">' + esc(cloudGmail.error) + '</p>' : '')
         + '<p>Gmail sync also runs automatically every 3 days.</p>'
-        + '<div class="toolbar"><button class="primary" data-action="cloud-sync" ' + (busy || cloudGmail?.syncing ? 'disabled' : '') + '>' + icon('refresh') + (cloudGmail?.syncing ? 'Syncing Gmail…' : 'Sync Gmail') + '</button><button class="secondary" data-page="reports">View reports</button><button class="secondary" data-action="cloud-disconnect">Disconnect and delete imported data</button></div>'
+        + '<div class="toolbar"><button class="primary" data-action="cloud-sync" ' + (busy || cloudGmail?.syncing ? 'disabled' : '') + '>' + icon('refresh') + (cloudGmail?.syncing ? 'Syncing Gmail…' : 'Sync Gmail') + '</button><button class="secondary" data-action="cloud-disconnect">Disconnect and delete imported data</button></div>'
         + privacySettings() + syncHistory()
       : state.configured
         ? '<button class="primary" data-action="authorize">Authorize with Google</button>'
         : '<p>Gmail is awaiting administrator configuration. See the Cloudflare deployment guide.</p>')
-    + '<p>PDF text extraction is best effort. Check the original email before relying on extracted details.</p></section>';
+    + '</section>';
   return heading('Gmail connection', 'Manage access to payment notification emails.')
     + `<section class="panel integration-panel"><div class="integration-badge">${icon('mail')}</div>
     <h2>${state.connected ? 'Gmail connected' : 'Connect your Gmail account'}</h2>
@@ -428,19 +425,19 @@ function upcomingTable(rows) {
 function privacySettings() {
   const s = portfolio.settings;
   if (!s) return '';
-  return '<form id="privacy-settings"><h3>Privacy settings</h3>'
+  return '<details class="settings-details"><summary>Privacy settings</summary><form id="privacy-settings">'
     + '<p><label><input type="checkbox" name="contact" ' + (s.contactEnabled ? 'checked' : '') + '> Include explicitly labelled contact details in future drafts</label></p>'
     + '<p><label><input type="checkbox" name="ocr" ' + (s.ocrEnabled ? 'checked' : '') + ' ' + (s.ocrAvailable ? '' : 'disabled') + '> Allow scanned PDFs to be sent to the configured private OCR service</label></p>'
     + '<p>OCR is optional for scanned PDFs. ' + (s.ocrAvailable ? 'Only enable it if you approve this service for customer data.' : 'The private OCR service is not configured.') + '</p>'
-    + '<button class="secondary" type="submit">Save privacy settings</button></form>';
+    + '<button class="secondary" type="submit">Save privacy settings</button></form></details>';
 }
 function syncHistory() {
   const h = portfolio.history;
   if (!h) return '';
-  return '<h3>Synchronization history</h3>'
+  return '<details class="settings-details"><summary>Synchronization history</summary>'
     + (h.runs.length ? '<ul>' + h.runs.slice(0, 10).map(r => '<li>' + esc(new Date(r.started_at).toLocaleString()) + ' · '
       + esc(r.outcome) + ' · ' + r.imported + ' imported' + (r.error_code ? ' · ' + esc(r.error_code) : '') + '</li>').join('') + '</ul>' : '<p>No sync runs yet.</p>')
-    + (h.errors.length ? '<p class="catalog-warning">' + h.errors.length + ' reports have processing errors and will be retried.</p>' : '');
+    + (h.errors.length ? '<p class="catalog-warning">' + h.errors.length + ' messages have processing errors and will be retried.</p>' : '') + '</details>';
 }
 async function loadPortfolio(offset = 0) {
   if (!state.cloud || !state.connected) return;
@@ -459,11 +456,7 @@ async function loadPortfolio(offset = 0) {
       const result = await api('/api/portfolio/clients?offset=' + offset + '&q=' + encodeURIComponent(search.trim()));
       update = { clients: result.clients, more: result.more, offset };
     }
-    if (activePage === 'review') {
-      const [drafts, settings] = await Promise.all([api('/api/portfolio/drafts'), api('/api/portfolio/settings')]);
-      update = { drafts: drafts.drafts, settings };
-    }
-    if (activePage === 'gmail') {
+    if (activePage === 'profile') {
       const [settings, history] = await Promise.all([api('/api/portfolio/settings'), api('/api/portfolio/sync-history')]);
       update = { settings, history };
     }
@@ -476,32 +469,6 @@ async function loadPortfolio(offset = 0) {
       if (state.connected && activePage === page) render();
     }
   }
-}
-function reviewPage() {
-  return heading('Review extracted records', 'Confirm fields against the source before adding them to a client portfolio.')
-    + '<section class="panel"><div class="panel-head"><div><h2>Pending drafts</h2><p>Up to 100 recent drafts</p></div></div>'
-    + (portfolio.drafts.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy</th><th></th></tr></thead><tbody>'
-      + portfolio.drafts.map(d => '<tr><td>' + esc(d.fields.clientName || 'Not entered') + '</td><td>' + esc(d.fields.policyNumber || 'Not entered') + '</td>'
-        + '<td><button class="text-button" data-draft="' + esc(d.id) + '">Review</button></td></tr>').join('')
-      + '</tbody></table></div>' : '<div class="empty">No pending drafts. Open an LIC report to enter a record manually.</div>') + '</section>';
-}
-function openDraft(id) {
-  const d = portfolio.drafts.find(x => x.id === id);
-  if (!d) return;
-  lastFocus = document.activeElement;
-  document.querySelector('.drawer-head > span').textContent = 'REVIEW RECORD';
-  const fields = [...portfolioFields];
-  if (portfolio.settings?.contactEnabled) fields.push(['email', 'Contact email'], ['phone', 'Contact phone']);
-  document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">Review portfolio record</h2>'
-    + '<p class="detail-copy">Use YYYY-MM-DD for dates. Leave unknown fields empty. Confirm only after checking the source.</p>'
-    + '<button class="secondary" data-report="' + esc(d.messageId) + '">View source report</button>'
-    + '<form id="draft-form" data-id="' + esc(id) + '">'
-    + '<p><label>Link to an existing client (optional)<br><input id="link-client-search" autocomplete="off"></label>'
-    + '<input type="hidden" name="existingClientId"><span id="link-client-results"></span></p>'
-    + fields.map(([k, label]) => '<p><label>' + esc(label) + '<br><input name="' + k + '" value="' + esc(d.fields[k] || '') + '" maxlength="100"></label></p>').join('')
-    + '<div class="toolbar"><button class="primary" type="submit">Confirm record</button>'
-    + '<button class="secondary" type="button" data-action="dismiss-draft" data-id="' + esc(id) + '">Dismiss draft</button></div></form>';
-  overlay.hidden = false; document.querySelector('#close-drawer').focus();
 }
 async function findLinkClients(input) {
   const id = ++linkSearchId, results = document.querySelector('#link-client-results');
@@ -525,7 +492,7 @@ async function openClient(id, offset = 0) {
     const historyHtml = history.entries.map(a => '<section class="history-item"><h4>' + esc(a.type || 'LIC report')
       + ' · ' + esc(dateLabel(a.receivedAt)) + '</h4><p>Policy ' + esc(a.policyNumber) + '</p><dl class="detail-list">'
       + Object.entries(a.fields).map(([k,v]) => '<div><dt>' + esc(labels[k] || k) + '</dt><dd>' + esc(v) + '</dd></div>').join('')
-      + '</dl><button class="secondary" data-report="' + esc(a.messageId) + '">View source report</button></section>').join('');
+      + '</dl></section>').join('');
     document.querySelector('.drawer-head > span').textContent = 'CLIENT PORTFOLIO';
     document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(c.clientName) + '</h2>'
       + '<p>Client ID · ' + esc(c.clientId || 'Not recorded') + '</p>'
@@ -548,59 +515,19 @@ async function openClient(id, offset = 0) {
     overlay.hidden = false; document.querySelector('#close-drawer').focus();
   } catch (error) { toast(error.message); }
 }
-async function loadCloudReports(offset = 0) {
+async function loadSyncStatus() {
   if (!state.cloud || !state.connected) return;
   const account = state.account, loadId = ++cloudLoadId;
-  const policy = /^\d{9,10}$/.test(search.trim()) && ['reports', 'payments', 'customers'].includes(page) ? search.trim() : '';
   try {
-    const [status, result] = await Promise.all([api('/api/gmail/status'),
-      api('/api/gmail/reports?offset=' + offset + (policy ? '&policy=' + policy : ''))]);
+    const status = await api('/api/gmail/status');
     if (!state.connected || state.account !== account || loadId !== cloudLoadId) return;
     cloudGmail = status;
-    cloudReports = { ...result, offset, loaded: true };
     clearTimeout(cloudSyncTimer);
     if (status.syncing || status.portfolioPending) cloudSyncTimer = setTimeout(() => {
-      loadCloudReports(cloudReports.offset);
+      loadSyncStatus();
       if (['overview', 'payments', 'customers'].includes(page)) loadPortfolio(portfolio.offset || 0);
     }, 15000);
-    if (['reports', 'gmail', 'overview', 'payments', 'customers'].includes(page)) render();
-  } catch (error) { toast(error.message); }
-}
-function reportTable(rows, title) {
-  return '<section class="panel"><div class="panel-head"><div><h2>' + title + '</h2><p>Private messages from LIC</p></div></div>'
-    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Report</th><th>Received</th><th>Policy hints</th><th>Status</th></tr></thead><tbody>'
-      + rows.map(r => '<tr tabindex="0" role="button" data-report="' + esc(r.message_id) + '"><td><strong>' + esc(r.report_type) + '</strong><br>' + esc(r.subject) + '</td><td>' + esc(dateLabel(r.received_at)) + '</td><td>' + esc((r.policies || []).slice(0, 3).join(', ') || '—') + '</td><td>' + statusPill(r.importStatus || 'Waiting for import') + '</td></tr>').join('')
-      + '</tbody></table></div>' : '<div class="empty">No imported reports yet. Connect Gmail and queue a sync.</div>') + '</section>';
-}
-function reportsPage() {
-  if (!state.connected) return gmailPage();
-  const term = search.trim().toLowerCase();
-  const rows = cloudReports.reports.filter(r => !term || [r.subject, r.report_type, ...(r.policies || [])].some(s => String(s).toLowerCase().includes(term)));
-  return heading('LIC reports', 'Commission bills, premium due lists and other matching reports.')
-    + reportTable(rows, 'Imported reports') + cloudReportPager();
-}
-function cloudReportPager() {
-  return '<div class="toolbar"><button class="secondary" data-action="reports-prev" ' + (cloudReports.offset ? '' : 'disabled') + '>Previous</button>'
-    + '<button class="secondary" data-action="reports-next" ' + (cloudReports.more ? '' : 'disabled') + '>Next</button><span>Exact policy numbers search all reports. Text search applies to this page.</span></div>';
-}
-async function openReport(id) {
-  try {
-    const r = await api('/api/gmail/reports/' + encodeURIComponent(id));
-    lastFocus = document.activeElement;
-    document.querySelector('.drawer-head > span').textContent = 'LIC REPORT';
-    document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(r.type) + '</h2>'
-      + '<dl class="detail-list"><div><dt>Subject</dt><dd>' + esc(r.subject) + '</dd></div><div><dt>Received</dt><dd>' + esc(dateLabel(r.receivedAt)) + '</dd></div></dl>'
-      + '<p class="detail-copy">Policy hints and extracted text from the original LIC report.</p>'
-      + '<h3>Policy hints</h3><p>' + esc((r.hints.policies || []).join(', ') || 'None detected') + '</p>'
-      + '<h3>Matching text lines</h3><pre class="report-text">' + esc((r.hints.lines || []).join('\n') || 'None detected') + '</pre>'
-      + (r.warnings || []).map(w => '<p class="catalog-warning">' + esc(w) + '</p>').join('')
-      + (r.documents || []).map(d => '<details class="history-item"><summary>' + esc(d.name) + '</summary>'
-        + (d.warning ? '<p class="catalog-warning">' + esc(d.warning) + '</p>' : '')
-        + '<pre class="report-text">' + esc(d.text || 'No text extracted') + '</pre></details>').join('')
-      + (r.body ? '<details class="history-item"><summary>Email text</summary><pre class="report-text">' + esc(r.body) + '</pre></details>' : '')
-      + '<a class="drawer-link" href="https://mail.google.com/mail/?authuser=' + encodeURIComponent(state.account) + '#all/' + encodeURIComponent(id) + '" target="_blank" rel="noopener noreferrer">Open original in Gmail</a>';
-    overlay.hidden = false;
-    document.querySelector('#close-drawer').focus();
+    if (['profile', 'overview', 'payments', 'customers'].includes(page)) render();
   } catch (error) { toast(error.message); }
 }
 const explanations = {
@@ -686,6 +613,7 @@ function openScheme(id) {
 async function refreshCatalog() {
   try {
     catalog = await api('/api/schemes');
+    if (page === 'search') render();
     if (page === 'schemes') {
       const focused = document.activeElement;
       const restoreSearch = focused?.id === 'scheme-search';
@@ -712,27 +640,57 @@ function linkedScheme(payment) {
   const matches = catalog.records.filter(r => normalize(r.name) === name);
   return matches.length === 1 ? matches[0] : null;
 }
+function searchPage() {
+  const q = globalResults.query.trim(), terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const plans = terms.length ? catalog.records.filter(r => {
+    const haystack = [r.name, r.planNo, r.uin].join(' ').toLowerCase();
+    return terms.every(t => haystack.includes(t));
+  }).slice(0, 20) : [];
+  const clients = globalResults.clients;
+  return heading('Search workspace', q ? 'Results for “' + esc(q) + '”' : 'Find clients, policy numbers and LIC plans.')
+    + (q.length < 2 ? '<section class="panel search-section"><p>Enter at least two characters to search.</p></section>' :
+      '<section class="panel search-section"><h2>Client portfolios</h2>'
+      + (globalResults.loading ? '<p>Searching client portfolios…</p>' : globalResults.error ? '<p>' + esc(globalResults.error) + '</p>'
+        : clients.length ? '<div class="search-results">' + clients.map(c => '<button class="search-result" data-client="' + esc(c.id) + '"><span>'
+          + '<strong>' + esc(c.clientName) + '</strong><small>' + esc(c.policies.map(p => p.policyNumber).join(' · ') || 'Client portfolio') + '</small></span>'
+          + icon('chevron') + '</button>').join('') + '</div>' : '<p>No matching client portfolios.</p>') + '</section>'
+      + '<section class="panel search-section"><h2>Policy schemes</h2>'
+      + (plans.length ? '<div class="search-results">' + plans.map(p => '<button class="search-result" data-scheme="' + esc(p.id) + '"><span><strong>'
+        + esc(p.name) + '</strong><small>' + esc([p.planNo, p.uin, p.status].filter(Boolean).join(' · ')) + '</small></span>' + icon('chevron') + '</button>').join('')
+        + '</div>' : '<p>No matching policy schemes.</p>') + '</section>');
+}
+async function runGlobalSearch() {
+  const q = searchInput.value.trim(), id = ++globalSearchId;
+  globalResults = { query: q, clients: [], loading: q.length >= 2 && Boolean(state.cloud && state.connected), error: '' };
+  if (page !== 'search') navigate('search', true); else render();
+  if (q.length < 2 || !state.cloud || !state.connected) return;
+  try {
+    const result = await api('/api/portfolio/clients?q=' + encodeURIComponent(q));
+    if (id !== globalSearchId) return;
+    globalResults.clients = result.clients.slice(0, 20);
+  } catch (error) {
+    if (id !== globalSearchId) return;
+    globalResults.error = error.message;
+  } finally {
+    if (id === globalSearchId) { globalResults.loading = false; if (page === 'search') render(); }
+  }
+}
 function render() {
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
   if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
-  if (state.cloud && !state.connected && !['gmail', 'schemes', 'calculator'].includes(page)) page = 'gmail';
-  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Customers', reports: 'LIC reports', review: 'Review records', gmail: 'Gmail connection', schemes: 'Policy schemes', calculator: 'Premium calculator' };
+  if (state.cloud && !state.connected && ['payments', 'customers'].includes(page)) page = 'profile';
+  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', calculator: 'Premium calculator', search: 'Search' };
   document.querySelector('#crumb').textContent = titles[page];
-  document.querySelector('#reports-nav').hidden = !(state.cloud && state.connected);
-  document.querySelector('#review-nav').hidden = true;
-  document.querySelector('#logout-button').hidden = !(state.cloud && state.signedIn);
   document.querySelectorAll('.nav-item').forEach(b => {
     b.classList.toggle('active', b.dataset.page === page);
     if (b.dataset.page === page) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  document.querySelector('#side-connection-title').textContent = state.connected ? 'Gmail connected' : state.cloud ? 'Cloud catalog' : 'Sample workspace';
-  document.querySelector('#side-connection-text').textContent = state.connected ? state.account : 'Connect Gmail to import LIC reports.';
-  document.querySelector('#side-connect').innerHTML = `Manage connection ${icon('arrow')}`;
-  if (state.cloud) {
-  document.querySelector('.profile strong').textContent = state.connected ? 'Employee workspace' : 'Public workspace';
-    document.querySelector('.profile span').textContent = state.connected ? 'Private reports' : 'Public catalog';
-  }
-  main.innerHTML = ({ overview, payments, customers, reports: reportsPage, review: reviewPage, gmail: gmailPage, schemes: schemesPage, calculator: calculatorPage })[page]();
+  const profile = document.querySelector('.profile-button');
+  if (page === 'profile') profile.setAttribute('aria-current', 'page'); else profile.removeAttribute('aria-current');
+  const badge = state.registered ? state.registered[0].toUpperCase() : 'LE';
+  document.querySelector('.profile-button .avatar').textContent = badge;
+  document.querySelector('.top-avatar').textContent = badge;
+  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, calculator: calculatorPage, search: searchPage })[page]();
   if (page === 'calculator') bindCalculator(main);
   main.querySelectorAll('table').forEach(table => {
     const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
@@ -759,7 +717,7 @@ function closePayment() {
   if (lastFocus?.isConnected) lastFocus.focus();
 }
 async function gmailAction() {
-  if (!state.connected) { navigate('gmail'); return; }
+  if (!state.connected) { navigate('profile'); return; }
   if (busy) return;
   busy = true; render();
   try { state = await api('/api/sync', {}); toast('Gmail sync completed.'); }
@@ -772,7 +730,7 @@ async function cloudSync() {
   try {
     await api('/api/gmail/sync', {});
     toast('Gmail sync requested. Reports will appear as they are imported.');
-    await loadCloudReports();
+    await loadSyncStatus();
   } catch (error) { toast(error.message); }
   finally { busy = false; render(); }
 }
@@ -783,14 +741,10 @@ document.addEventListener('click', async e => {
   if (entry) { openActivity(entry.dataset.entry); return; }
   const scheme = e.target.closest('[data-scheme]');
   if (scheme) { openScheme(scheme.dataset.scheme); return; }
-  const report = e.target.closest('[data-report]');
-  if (report) { await openReport(report.dataset.report); return; }
   const clientPage = e.target.closest('[data-client-page]');
   if (clientPage) { await openClient(clientPage.dataset.clientPage, Number(clientPage.dataset.offset)); return; }
   const client = e.target.closest('[data-client]');
   if (client) { await openClient(client.dataset.client); return; }
-  const draft = e.target.closest('[data-draft]');
-  if (draft) { openDraft(draft.dataset.draft); return; }
   const link = e.target.closest('[data-link-client]');
   if (link) {
     document.querySelector('[name="existingClientId"]').value = link.dataset.linkClient;
@@ -829,31 +783,10 @@ document.addEventListener('click', async e => {
     if (!confirm('Disconnect Gmail and permanently delete this account’s imported reports from D1?')) return;
     try {
       await api('/api/gmail/disconnect', {});
-      cloudReports = { reports: [], more: false, offset: 0, loaded: false }; cloudGmail = null;
+      cloudGmail = null;
       portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
       portfolioLoadId++; cloudLoadId++;
-      state = await api('/api/state'); navigate('gmail'); toast('Gmail disconnected and imported data deleted.');
-    } catch (err) { toast(err.message); }
-  }
-  if (action === 'reports-prev' || action === 'reports-next') {
-    await loadCloudReports(Math.max(0, cloudReports.offset + (action === 'reports-next' ? 50 : -50)));
-  }
-  if (action === 'report-review') {
-    try { await api('/api/gmail/reports/' + encodeURIComponent(e.target.closest('[data-action]').dataset.id), {});
-      closePayment(); await loadCloudReports(cloudReports.offset); toast('Report marked reviewed.'); }
-    catch (err) { toast(err.message); }
-  }
-  if (action === 'create-draft') {
-    try {
-      const id = e.target.closest('[data-action]').dataset.id;
-      const result = await api('/api/portfolio/drafts/from-report/' + encodeURIComponent(id), {});
-      closePayment(); navigate('review'); await loadPortfolio(); openDraft(result.id);
-    } catch (err) { toast(err.message); }
-  }
-  if (action === 'dismiss-draft') {
-    try {
-      await api('/api/portfolio/drafts/' + encodeURIComponent(e.target.closest('[data-action]').dataset.id), { action: 'dismiss' });
-      closePayment(); await loadPortfolio(); toast('Draft dismissed.');
+      state = await api('/api/state'); navigate('profile'); toast('Gmail disconnected and imported data deleted.');
     } catch (err) { toast(err.message); }
   }
   if (action === 'clients-prev' || action === 'clients-next') {
@@ -893,7 +826,7 @@ document.addEventListener('click', async e => {
     document.querySelector('#scheme-results').innerHTML = schemeResults();
   }
   if (action === 'disconnect') {
-    try { state = await api('/api/disconnect', {}); navigate('gmail'); toast('Gmail disconnected.'); }
+    try { state = await api('/api/disconnect', {}); navigate('profile'); toast('Gmail disconnected.'); }
     catch (err) { toast(err.message); }
   }
   if (action === 'review' && selectedId) {
@@ -937,14 +870,6 @@ document.addEventListener('submit', async e => {
       }
     } catch (err) { toast(err.message); button.disabled = false; }
   }
-  if (e.target.id === 'draft-form') {
-    e.preventDefault();
-    const form = e.target, fields = Object.fromEntries(new FormData(form));
-    try {
-      await api('/api/portfolio/drafts/' + encodeURIComponent(form.dataset.id), { fields });
-      closePayment(); await loadPortfolio(); toast('Portfolio record confirmed.');
-    } catch (err) { toast(err.message); }
-  }
   if (e.target.id === 'privacy-settings') {
     e.preventDefault();
     const form = e.target;
@@ -968,16 +893,17 @@ document.addEventListener('input', e => {
   }
 });
 searchInput.addEventListener('input', () => {
-  search = searchInput.value;
-  if (state.cloud && state.connected && page !== 'schemes') {
-    if (page !== 'customers') navigate('customers', true); else render();
-    clearTimeout(reportSearchTimer);
-    reportSearchTimer = setTimeout(() => loadPortfolio(), 300);
+  clearTimeout(globalSearchTimer);
+  globalSearchId++;
+  if (!searchInput.value.trim()) {
+    if (page === 'search') { globalResults = { query: '', clients: [], loading: false, error: '' }; render(); }
     return;
   }
-  if (page !== 'payments') { statusFilter = 'All'; navigate('payments', true); } else render();
+  if (searchInput.value.trim().length >= 2) globalSearchTimer = setTimeout(runGlobalSearch, 250);
 });
-document.querySelector('#side-connect').addEventListener('click', () => navigate('gmail'));
+document.querySelector('#global-search-form').addEventListener('submit', e => {
+  e.preventDefault(); clearTimeout(globalSearchTimer); runGlobalSearch();
+});
 document.querySelector('#menu-toggle').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
 document.querySelector('#close-drawer').addEventListener('click', closePayment);
 overlay.addEventListener('click', e => { if (e.target === overlay) closePayment(); });
@@ -997,13 +923,13 @@ document.addEventListener('keydown', e => {
 try {
   state = await api('/api/state');
   render();
-  if (state.cloud && state.connected) loadCloudReports();
+  if (state.cloud && state.connected) loadSyncStatus();
   if (state.cloud && state.connected) loadPortfolio();
   refreshCatalog();
   const auth = new URLSearchParams(location.search).get('auth');
   if (auth) {
     history.replaceState({}, '', '/');
-    if (auth === 'connected') { navigate('gmail'); toast('Gmail linked. Your first sync has been requested.'); }
+    if (auth === 'connected') { navigate('profile'); toast('Gmail linked. Your first sync has been requested.'); }
     else { toast(auth === 'unregistered' ? 'Sign up with your registered email first.' : auth === 'disconnect-first' ? 'Disconnect the current Gmail account first.' : 'Google authorization could not be completed. Check configuration or try again.'); }
   }
 } catch { main.innerHTML = '<div class="empty">Unable to load the workspace. Refresh to try again.</div>'; }

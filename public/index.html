@@ -22,28 +22,16 @@
       <nav class="nav" aria-label="Workspace">
         <button class="nav-item active" data-page="overview" title="Overview" aria-label="Overview"><span data-icon="grid"></span>Overview</button>
         <button class="nav-item" data-page="payments" title="Payments" aria-label="Payments"><span data-icon="wallet"></span>Payments</button>
-        <button class="nav-item" data-page="customers" title="Customers" aria-label="Customers"><span data-icon="users"></span>Customers</button>
-        <button class="nav-item" id="reports-nav" data-page="reports" title="LIC reports" aria-label="LIC reports" hidden><span data-icon="mail"></span>LIC reports</button>
-        <button class="nav-item" id="review-nav" data-page="review" title="Review extracted records" aria-label="Review extracted records" hidden><span data-icon="shield"></span>Review records</button>
+        <button class="nav-item" data-page="customers" title="Clients" aria-label="Clients"><span data-icon="users"></span>Clients</button>
         <button class="nav-item" data-page="schemes" title="Policy schemes" aria-label="Policy schemes"><span data-icon="book"></span>Policy schemes</button>
         <button class="nav-item" data-page="calculator" title="Premium calculator" aria-label="Premium calculator"><span data-icon="calculator"></span>Premium calculator</button>
       </nav>
-      <div class="nav-label integrations-label">INTEGRATIONS</div>
-      <nav class="nav" aria-label="Integrations">
-        <button class="nav-item" data-page="gmail" title="Gmail connection" aria-label="Gmail connection"><span data-icon="mail"></span>Gmail connection</button>
-      </nav>
       <div class="sidebar-bottom">
-        <div class="connection-card">
-          <div class="connection-icon" data-icon="shield"></div>
-          <strong id="side-connection-title">Sample workspace</strong>
-          <p id="side-connection-text">Connect Gmail to import payment notifications.</p>
-          <button id="side-connect" class="side-link">Manage connection <span data-icon="arrow"></span></button>
-        </div>
-        <div class="profile">
+        <button class="profile profile-button" data-page="profile" aria-label="Open profile and settings">
           <div class="avatar">LE</div>
-          <div><strong>LIC Employee</strong><span>Personal workspace</span></div>
-        </div>
-        <button class="side-link" id="logout-button" data-action="logout" hidden>Sign out</button>
+          <div><strong>My profile</strong><span>Account &amp; settings</span></div>
+          <span class="profile-chevron" data-icon="chevron"></span>
+        </button>
       </div>
     </aside>
     <div class="main-wrap">
@@ -52,8 +40,8 @@
         <strong class="mobile-brand">LIC Portfolio</strong>
         <div class="breadcrumb"><span>Workspace</span><span data-icon="chevron"></span><strong id="crumb">Overview</strong></div>
         <div class="top-actions">
-          <label class="search-box"><span data-icon="search"></span><input id="global-search" placeholder="Search customers or policies" aria-label="Search customers or policies"><kbd>/</kbd></label>
-          <div class="top-avatar" title="LIC Employee">LE</div>
+          <form class="search-box" id="global-search-form" role="search"><span data-icon="search"></span><input id="global-search" type="search" placeholder="Search clients, policies, plans" aria-label="Search clients, policies and plans" autocomplete="off"><kbd>/</kbd></form>
+          <button class="top-avatar" data-page="profile" title="Profile &amp; settings" aria-label="Open profile and settings">LE</button>
         </div>
       </header>
       <main id="main-content" class="content" aria-live="polite"></main>
