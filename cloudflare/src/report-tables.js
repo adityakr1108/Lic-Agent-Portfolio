@@ -33,6 +33,27 @@ const headings = [
   ['phone', /^(?:mobile|mobile number|phone|phone number|contact number)$/]
 ];
 const normalize = s => String(s || '').toLowerCase().replace(/[.:()]/g, '').replace(/\s+/g, ' ').trim();
+
+// Older imports kept recognized column headings in `extra`.
+export function activityFields(input, reportType) {
+  const fields = { ...input };
+  const extra = { ...fields.extra };
+  for (const [label, value] of Object.entries(extra)) {
+    const key = headings.find(([, re]) => re.test(normalize(label)))?.[0];
+    if (!key || value == null || value === '') continue;
+    fields[key] = value;
+    delete extra[label];
+  }
+  if (Object.keys(extra).length) fields.extra = extra;
+  else delete fields.extra;
+  if (reportType === 'Commission bill' && fields.recordType !== 'commission-summary' && !fields.description) {
+    if (fields.premiumAmount && !fields.paidAmount) fields.paidAmount = fields.premiumAmount;
+    delete fields.premiumAmount;
+    if (fields.dueDate && !fields.reportDueDate) fields.reportDueDate = fields.dueDate;
+    delete fields.dueDate;
+  }
+  return fields;
+}
 // PDF text items sometimes contain several adjacent column headings.
 const headerPattern = /\b(?:Name of (?:the )?Assured|Name of Life Assured|PH Name|Client Name|Customer Name|Policy\s*(?:No\.?|Number)|Premium Due Date|Premium Amount|Pln\/Tm|D\.?O\.?C\.?|DueDt|Risk Date|Adj\.?\s*Date|InstPrem|TotPrem|EstCom|Commn\.?|CBO|FUP|Flg|Mod|Due Date|Due|GST|S\.?No\.?|Description|Premium|Commission|Payment|Recovery)\b/gi;
 function splitHeaders(cells) {

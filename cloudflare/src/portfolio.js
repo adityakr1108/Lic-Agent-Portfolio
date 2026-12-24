@@ -1,4 +1,5 @@
 import { seal, open, indexKey, indexHash } from './vault.js';
+import { activityFields } from './report-tables.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -278,12 +279,17 @@ export async function portfolioRoute(request, env, agent) {
   if (request.method === 'POST' && (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio')) return reply({ error: 'Invalid request origin.' }, 403);
   if (path === '/api/portfolio/activity' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(100000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
+    const type = { commission: 'Commission bill', premium: 'Premium due list' }[url.searchParams.get('kind')];
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
-      WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) ORDER BY e.received_at DESC,e.id LIMIT 51 OFFSET ?`, agent, offset);
-    return reply({ entries: await Promise.all(rows.slice(0, 50).map(async e => ({ id: e.id, messageId: e.message_id,
-      receivedAt: e.received_at, type: e.report_type, ...JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id)) }))), more: rows.length > 50 });
+        WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) ${type ? 'AND r.report_type=?' : ''}
+        ORDER BY e.received_at DESC,e.id LIMIT 51 OFFSET ?`, agent, ...(type ? [type] : []), offset);
+    return reply({ entries: await Promise.all(rows.slice(0, 50).map(async e => {
+      const data = JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id));
+      return { ...data, id: e.id, messageId: e.message_id, receivedAt: e.received_at, type: e.report_type,
+        fields: activityFields(data.fields || {}, e.report_type) };
+    })), more: rows.length > 50 });
   }
   if (path === '/api/portfolio/summary' && request.method === 'GET') {
     const today = new Date().toISOString().slice(0, 10);

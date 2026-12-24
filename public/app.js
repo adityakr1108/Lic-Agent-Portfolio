@@ -208,10 +208,10 @@ function filteredRows() {
 }
 function payments() {
   if (state.cloud && state.connected) {
-    return heading('Upcoming premiums', 'Imported policy due dates within the next 30 days.')
-      + upcomingTable(portfolio.summary?.dueWithin30Days || [])
+    return heading('Payments and commissions', 'Key information from your imported LIC reports.')
       + activityTable(portfolio.activity || [])
       + '<div class="toolbar"><button class="secondary" data-action="activity-prev" ' + (portfolio.activityOffset ? '' : 'disabled') + '>Previous</button><button class="secondary" data-action="activity-next" ' + (portfolio.activityMore ? '' : 'disabled') + '>Next</button></div>'
+      + upcomingTable(portfolio.summary?.dueWithin30Days || [])
       + '<div class="toolbar"><button class="secondary" data-page="reports">Browse source reports</button></div>';
   }
   const statuses = [...new Set(state.rows.map(r => r.status))];
@@ -222,10 +222,24 @@ function payments() {
     + paymentTable(filteredRows(), 'Payment activity', search ? `Results for “${esc(search)}”` : 'All available payment records');
 }
 function activityTable(rows) {
-  return '<section class="panel"><div class="panel-head"><div><h2>Imported activity</h2><p>Source report rows, including commission and premium information.</p></div></div>'
-    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy</th><th>Report</th><th>Amount</th><th>Details</th></tr></thead><tbody>'
-      + rows.map(r => '<tr><td>' + esc(r.fields.clientName || r.fields.description || '—') + '</td><td>' + esc(r.fields.policyNumber || '—') + '</td><td>' + esc(r.type || 'LIC report') + '</td><td>'
-        + esc(r.fields.commissionAmount || r.fields.estimatedCommission || r.fields.paidAmount || r.fields.premiumAmount || r.fields.paymentAmount || '—') + '</td><td><button class="text-button" data-entry="' + esc(r.id) + '">Details</button></td></tr>').join('')
+  const kind = portfolio.activityKind || 'all';
+  const value = v => v == null || v === '' ? '—' : esc(v);
+  const amount = v => {
+    if (v == null || v === '') return '—';
+    const n = Number(String(v).replace(/,/g, ''));
+    return Number.isFinite(n) ? esc(money(n)) : esc(v);
+  };
+  return '<section class="panel"><div class="panel-head"><div><h2>Imported activity</h2><p>Key fields from commission bills and premium due lists.</p></div></div>'
+    + '<div class="toolbar">' + [['all','All reports'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
+      '<button class="secondary" data-action="activity-kind" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + label + '</button>').join('') + '</div>'
+    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Client / description</th><th>Policy number</th><th>Plan / term</th><th>Due date / month</th><th>Premium</th><th>Commission</th><th>Report</th><th>Details</th></tr></thead><tbody>'
+      + rows.map(r => {
+        const f = r.fields || {};
+        const commission = f.estimatedCommission != null && f.estimatedCommission !== '' ? 'Est. ' + amount(f.estimatedCommission) : amount(f.commissionAmount);
+        return '<tr><td>' + value(f.clientName || f.description) + '</td><td>' + value(f.policyNumber) + '</td><td>' + value(f.planTerm) + '</td><td>'
+          + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</td><td>' + amount(f.paidAmount ?? f.premiumAmount) + '</td><td>'
+          + commission + '</td><td>' + value(r.type) + '</td><td><button class="text-button" data-entry="' + esc(r.id) + '">Details</button></td></tr>';
+      }).join('')
       + '</tbody></table></div>' : '<div class="empty">No structured activity imported yet.</div>') + '</section>';
 }
 function openActivity(id) {
@@ -234,8 +248,14 @@ function openActivity(id) {
   lastFocus = document.activeElement;
   const labels = { ...Object.fromEntries(portfolioFields), commissionAmount: 'Commission amount', paidAmount: 'Paid amount',
     paymentDate: 'Payment date', planNumber: 'Plan number', email: 'Email', phone: 'Phone', description: 'Description', riskDate: 'Risk date', branchCode: 'CBO', adjustmentDate: 'Adjustment date', reportDueDate: 'Report due date', dueCount: 'Installments due', flag: 'Flag', taxAmount: 'GST', totalPremium: 'Total premium', estimatedCommission: 'Estimated commission', paymentAmount: 'Payment', recoveryAmount: 'Recovery', serialNumber: 'Serial number', recordType: 'Record type' };
-  const fields = Object.entries(entry.fields).filter(([k,v]) => k !== 'extra' && v)
-    .map(([k,v]) => [labels[k] || k, v]).concat(Object.entries(entry.fields.extra || {}));
+  Object.assign(labels, { paidAmount: 'Premium on bill', reportDueDate: 'Due date on bill', planTerm: 'Plan / term',
+    dueMonth: 'Premium due month', premiumAmount: 'Premium amount', commencementDate: 'Commencement date' });
+  const priority = ['clientName','policyNumber','planTerm','frequency','reportDueDate','dueDate','dueMonth',
+    'paidAmount','premiumAmount','commissionAmount','estimatedCommission','totalPremium','taxAmount',
+    'dueCount','commencementDate','riskDate','adjustmentDate','branchCode','description','paymentAmount','recoveryAmount'];
+  const fields = [...new Set([...priority, ...Object.keys(entry.fields)])]
+    .filter(k => k !== 'extra' && k !== 'recordType' && entry.fields[k] != null && entry.fields[k] !== '')
+    .map(k => [labels[k] || k, entry.fields[k]]).concat(Object.entries(entry.fields.extra || {}));
   document.querySelector('.drawer-head > span').textContent = 'IMPORTED ACTIVITY';
   document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(entry.type || 'LIC report') + '</h2>'
     + '<dl class="detail-list">' + fields.map(([k,v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl>'
@@ -341,7 +361,7 @@ async function loadPortfolio(offset = 0) {
     if (['overview', 'payments'].includes(activePage)) update.summary = await api('/api/portfolio/summary');
     if (activePage === 'payments') {
       const activityOffset = portfolio.activityOffset || 0;
-      const result = await api('/api/portfolio/activity?offset=' + activityOffset);
+      const result = await api('/api/portfolio/activity?offset=' + activityOffset + '&kind=' + encodeURIComponent(portfolio.activityKind || 'all'));
       Object.assign(update, { activity: result.entries, activityMore: result.more, activityOffset });
     }
     if (activePage === 'customers') {
@@ -709,6 +729,11 @@ document.addEventListener('click', async e => {
   }
   if (action === 'activity-prev' || action === 'activity-next') {
     portfolio.activityOffset = Math.max(0, (portfolio.activityOffset || 0) + (action === 'activity-next' ? 50 : -50));
+    await loadPortfolio();
+  }
+  if (action === 'activity-kind') {
+    portfolio.activityKind = e.target.closest('[data-kind]').dataset.kind;
+    portfolio.activityOffset = 0;
     await loadPortfolio();
   }
   if (action === 'clear-search') { search = ''; searchInput.value = ''; render(); }
