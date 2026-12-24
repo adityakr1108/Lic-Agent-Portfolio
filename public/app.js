@@ -149,7 +149,7 @@ function stat(label, value, caption, symbol, tone) {
   return `<div class="stat"><div class="stat-top"><span>${label}</span><span class="stat-icon ${tone}">${icon(symbol)}</span></div><div class="stat-value">${value}</div><div class="stat-caption">${caption}</div></div>`;
 }
 function statusPill(status) {
-  const good = status === 'Received' || status === 'Reviewed';
+  const good = status === 'Received' || status === 'Reviewed' || status === 'Processed';
   return `<span class="status ${good ? 'good' : 'wait'}">${esc(status)}</span>`;
 }
 function paymentTable(rows, title, subtitle, viewAll = false) {
@@ -459,7 +459,7 @@ async function loadCloudReports(offset = 0) {
 function reportTable(rows, title) {
   return '<section class="panel"><div class="panel-head"><div><h2>' + title + '</h2><p>Private messages from LIC</p></div></div>'
     + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Report</th><th>Received</th><th>Policy hints</th><th>Status</th></tr></thead><tbody>'
-      + rows.map(r => '<tr tabindex="0" role="button" data-report="' + esc(r.message_id) + '"><td><strong>' + esc(r.report_type) + '</strong><br>' + esc(r.subject) + '</td><td>' + esc(dateLabel(r.received_at)) + '</td><td>' + esc((r.policies || []).slice(0, 3).join(', ') || '—') + '</td><td>' + statusPill(r.reviewed ? 'Reviewed' : 'Needs review') + '</td></tr>').join('')
+      + rows.map(r => '<tr tabindex="0" role="button" data-report="' + esc(r.message_id) + '"><td><strong>' + esc(r.report_type) + '</strong><br>' + esc(r.subject) + '</td><td>' + esc(dateLabel(r.received_at)) + '</td><td>' + esc((r.policies || []).slice(0, 3).join(', ') || '—') + '</td><td>' + statusPill(r.importStatus || 'Waiting for import') + '</td></tr>').join('')
       + '</tbody></table></div>' : '<div class="empty">No imported reports yet. Connect Gmail and queue a sync.</div>') + '</section>';
 }
 function reportsPage() {
@@ -480,7 +480,7 @@ async function openReport(id) {
     document.querySelector('.drawer-head > span').textContent = 'LIC REPORT';
     document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(r.type) + '</h2>'
       + '<dl class="detail-list"><div><dt>Subject</dt><dd>' + esc(r.subject) + '</dd></div><div><dt>Received</dt><dd>' + esc(dateLabel(r.receivedAt)) + '</dd></div></dl>'
-      + '<p class="detail-copy">Extracted policy numbers and amounts are unverified hints. Compare them with the original report.</p>'
+      + '<p class="detail-copy">Policy hints and extracted text from the original LIC report.</p>'
       + '<h3>Policy hints</h3><p>' + esc((r.hints.policies || []).join(', ') || 'None detected') + '</p>'
       + '<h3>Matching text lines</h3><pre class="report-text">' + esc((r.hints.lines || []).join('\n') || 'None detected') + '</pre>'
       + (r.warnings || []).map(w => '<p class="catalog-warning">' + esc(w) + '</p>').join('')
@@ -488,8 +488,7 @@ async function openReport(id) {
         + (d.warning ? '<p class="catalog-warning">' + esc(d.warning) + '</p>' : '')
         + '<pre class="report-text">' + esc(d.text || 'No text extracted') + '</pre></details>').join('')
       + (r.body ? '<details class="history-item"><summary>Email text</summary><pre class="report-text">' + esc(r.body) + '</pre></details>' : '')
-      + '<a class="drawer-link" href="https://mail.google.com/mail/?authuser=' + encodeURIComponent(state.account) + '#all/' + encodeURIComponent(id) + '" target="_blank" rel="noopener noreferrer">Open original in Gmail</a>'
-      + (r.reviewed ? '' : '<button class="primary" data-action="report-review" data-id="' + esc(id) + '">Mark reviewed</button>');
+      + '<a class="drawer-link" href="https://mail.google.com/mail/?authuser=' + encodeURIComponent(state.account) + '#all/' + encodeURIComponent(id) + '" target="_blank" rel="noopener noreferrer">Open original in Gmail</a>';
     overlay.hidden = false;
     document.querySelector('#close-drawer').focus();
   } catch (error) { toast(error.message); }

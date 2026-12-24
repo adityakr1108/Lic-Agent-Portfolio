@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints, dispatchGmailJobs, consumeGmailJob } from '../src/gmail.js';
+import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints, dispatchGmailJobs, consumeGmailJob, reportImportStatus } from '../src/gmail.js';
 import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports } from '../src/portfolio.js';
 import { pdfLines, tableRows } from '../src/report-tables.js';
 import { authRoute, appSession } from '../src/auth.js';
@@ -37,6 +37,15 @@ class D1 {
   }
   async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
 }
+
+test('report status follows automatic import progress', () => {
+  assert.equal(reportImportStatus({ reviewed: 0, import_state: 'done' }), 'Processed');
+  assert.equal(reportImportStatus({ import_state: 'pending' }), 'Processing');
+  assert.equal(reportImportStatus({ queued: 1, import_state: 'done' }), 'Queued');
+  assert.equal(reportImportStatus({ import_error: 1, queued: 1 }), 'Retrying import');
+  assert.equal(reportImportStatus({ import_state: 'unrecognized' }), 'No policy rows detected');
+  assert.equal(reportImportStatus({}), 'Waiting for import');
+});
 
 test('queue dispatches opaque jobs in batches and imports each only once', async () => {
   const db = new D1(), original = globalThis.fetch, messages = [];

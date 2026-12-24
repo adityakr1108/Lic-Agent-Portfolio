@@ -6,6 +6,16 @@ import { pdfLines, tableRows, layoutSummary } from './report-tables.js';
 import { appSession } from './auth.js';
 
 export const LIC_SENDER = 'automailer.sdc@licindia.com';
+
+export function reportImportStatus(row) {
+  if (row.import_error) return 'Retrying import';
+  if (row.queued) return 'Queued';
+  if (row.import_state === 'pending') return 'Processing';
+  if (row.import_state === 'done') return 'Processed';
+  if (row.import_state === 'unrecognized') return 'No policy rows detected';
+  if (row.import_state === 'missing') return 'Source unavailable';
+  return 'Waiting for import';
+}
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const DAY = 86400000;
 const COOKIE = '__Host-lic_session';
@@ -297,12 +307,15 @@ export async function gmailRoute(request, env, ctx) {
     const offset = Math.max(0, Math.min(100000, Number(url.searchParams.get('offset')) || 0));
     const policy = url.searchParams.get('policy');
     if (policy && !/^\d{9,10}$/.test(policy)) return reply({ error: 'Enter a 9 or 10 digit policy number.' }, 400);
-    const filter = policy ? ' AND message_id IN (SELECT message_id FROM gmail_report_policies WHERE email=? AND policy_hash=?)' : '';
+    const filter = policy ? ' AND r.message_id IN (SELECT message_id FROM gmail_report_policies WHERE email=? AND policy_hash=?)' : '';
     const args = policy ? [email, email, await policyHash(await policyKey(env), email, policy), Math.floor(offset)] : [email, Math.floor(offset)];
-    const rows = await many(env.DB, 'SELECT message_id,report_type,received_at,reviewed,summary_cipher FROM gmail_reports WHERE email=?' +
-      filter + ' ORDER BY received_at DESC,message_id LIMIT 51 OFFSET ?', ...args);
+    const rows = await many(env.DB, `SELECT r.message_id,r.report_type,r.received_at,r.summary_cipher,p.state AS import_state,
+      EXISTS(SELECT 1 FROM gmail_jobs j WHERE j.email=r.email AND j.message_id=r.message_id) AS queued,
+      EXISTS(SELECT 1 FROM processing_errors e WHERE e.agent_id=r.email AND e.message_id=r.message_id) AS import_error
+      FROM gmail_reports r LEFT JOIN portfolio_imports p ON p.agent_id=r.email AND p.message_id=r.message_id WHERE r.email=?` +
+      filter + ' ORDER BY r.received_at DESC,r.message_id LIMIT 51 OFFSET ?', ...args);
     const reports = await Promise.all(rows.slice(0, 50).map(async r => ({
-      message_id: r.message_id, report_type: r.report_type, received_at: r.received_at, reviewed: r.reviewed,
+      message_id: r.message_id, report_type: r.report_type, received_at: r.received_at, importStatus: reportImportStatus(r),
       ...JSON.parse(await open(env, r.summary_cipher, 'summary:' + email + ':' + r.message_id))
     })));
     return reply({ reports, more: rows.length > 50 });
