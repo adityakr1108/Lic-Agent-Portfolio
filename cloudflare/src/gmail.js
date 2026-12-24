@@ -449,7 +449,7 @@ export async function runGmailTick(env, now = Date.now(), target = null) {
       page.nextPageToken || null, page.nextPageToken ? after : null, page.nextPageToken ? started : null,
       page.nextPageToken || null, started, email, owner));
     await env.DB.batch(ops);
-    const job = await one(env.DB, 'SELECT * FROM gmail_jobs WHERE email=? AND next_at<=? ORDER BY next_at,message_id LIMIT 1', email, now);
+    const job = await one(env.DB, 'SELECT * FROM gmail_jobs WHERE email=? AND next_at<=? ORDER BY reprocess DESC,next_at,message_id LIMIT 1', email, now);
     if (job) {
       try {
         const settings = await one(env.DB, 'SELECT ocr_enabled,contact_enabled FROM agents WHERE id=?', email);
