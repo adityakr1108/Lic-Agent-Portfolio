@@ -115,6 +115,33 @@ test('LIC commission and premium due layouts retain their distinct fields', () =
   assert.equal(due[0].estimatedCommission, '668.25');
 });
 
+test('portfolio excludes new and legacy accounting summary rows', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com', msg = 'bill1';
+  const summary = { recordType: 'commission-summary', description: 'Short Remittance Account', paymentAmount: '0.50' };
+  const detail = { recordType: 'commission-detail', clientName: 'Sample Person', policyNumber: '123456789', commissionAmount: '65.80' };
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    const cipher = await seal(env, JSON.stringify({ documents: [{ rows: [summary, detail] }] }), 'report:' + agent + ':' + msg);
+    db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)')
+      .run(agent, msg, 'Commission bill', Date.now(), cipher, 'test');
+    const insert = db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher,generation) VALUES (?,?,?,?,?,0)');
+    for (const [id, fields] of [['legacy-summary', summary], ['legacy-detail', detail]]) {
+      insert.run(agent, id, msg, Date.now(), await seal(env, JSON.stringify({ fields }), 'entry:' + agent + ':' + id));
+    }
+    const response = await portfolioRoute(new Request('https://app.example/api/portfolio/activity'), env, agent);
+    const result = await response.json();
+    assert.deepEqual(result.entries.map(e => e.id), ['legacy-detail']);
+    await queuePortfolioImport(db, agent, msg).run();
+    await advancePortfolioImports(env);
+    const current = await portfolioRoute(new Request('https://app.example/api/portfolio/activity'), env, agent);
+    assert.equal((await current.json()).entries.length, 1);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM portfolio_entries WHERE generation=1').get().n, 1);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM clients').get().n, 1);
+  } finally { db.db.close(); }
+});
+
 test('manual Gmail sync runs between scheduled cycles and requires an authenticated same-origin request', async () => {
   const db = new D1(), original = globalThis.fetch;
   const env = { DB: db, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret',

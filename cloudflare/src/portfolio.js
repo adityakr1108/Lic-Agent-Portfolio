@@ -1,5 +1,5 @@
 import { seal, open, indexKey, indexHash } from './vault.js';
-import { activityFields } from './report-tables.js';
+import { activityFields, isClientActivity } from './report-tables.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -193,7 +193,7 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
   if (!job) return;
   let complete = false;
   try {
-    const reportRow = await one(env.DB, 'SELECT report_cipher,received_at FROM gmail_reports WHERE email=? AND message_id=?', job.agent_id, job.message_id);
+    const reportRow = await one(env.DB, 'SELECT report_cipher,received_at,report_type FROM gmail_reports WHERE email=? AND message_id=?', job.agent_id, job.message_id);
     if (!reportRow) {
       await stmt(env.DB, "UPDATE portfolio_imports SET state='missing' WHERE agent_id=? AND message_id=?", job.agent_id, job.message_id).run();
       complete = true; return;
@@ -215,6 +215,11 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
     const end = Math.min(rows.length, job.cursor + limit);
     for (let i = job.cursor; i < end; i++) {
       const fields = { ...rows[i] };
+      if (!isClientActivity(fields, reportRow.report_type)) {
+        await stmt(env.DB, 'UPDATE portfolio_imports SET cursor=? WHERE agent_id=? AND message_id=? AND generation=?',
+          i + 1, job.agent_id, job.message_id, job.generation).run();
+        continue;
+      }
       if (!settings?.contact_enabled) { delete fields.email; delete fields.phone; }
       const id = await indexHash(await indexKey(env), job.agent_id, 'entry:' + job.message_id + ':' + job.generation + ':' + i);
       let outcome = 'source-only';
@@ -278,18 +283,22 @@ export async function portfolioRoute(request, env, agent) {
   if (!agent || !await one(env.DB, 'SELECT id FROM agents WHERE id=?', agent)) return reply({ error: 'Sign in first.' }, 401);
   if (request.method === 'POST' && (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio')) return reply({ error: 'Invalid request origin.' }, 403);
   if (path === '/api/portfolio/activity' && request.method === 'GET') {
-    const offset = Math.max(0, Math.min(100000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
+    const offset = Math.max(0, Math.min(10000000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
     const type = { commission: 'Commission bill', premium: 'Premium due list' }[url.searchParams.get('kind')];
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
         WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) ${type ? 'AND r.report_type=?' : ''}
-        ORDER BY e.received_at DESC,e.id LIMIT 51 OFFSET ?`, agent, ...(type ? [type] : []), offset);
-    return reply({ entries: await Promise.all(rows.slice(0, 50).map(async e => {
+        ORDER BY e.received_at DESC,e.id LIMIT 101 OFFSET ?`, agent, ...(type ? [type] : []), offset);
+    const decoded = await Promise.all(rows.slice(0, 100).map(async (e, index) => {
       const data = JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id));
-      return { ...data, id: e.id, messageId: e.message_id, receivedAt: e.received_at, type: e.report_type,
-        fields: activityFields(data.fields || {}, e.report_type) };
-    })), more: rows.length > 50 });
+      if (!isClientActivity(data.fields || {}, e.report_type)) return null;
+      return { index, entry: { ...data, id: e.id, messageId: e.message_id, receivedAt: e.received_at, type: e.report_type,
+        fields: activityFields(data.fields || {}, e.report_type) } };
+    }));
+    const clients = decoded.filter(Boolean);
+    const nextOffset = clients.length > 50 ? offset + clients[50].index : rows.length > 100 ? offset + 100 : null;
+    return reply({ entries: clients.slice(0, 50).map(item => item.entry), more: nextOffset !== null, nextOffset });
   }
   if (path === '/api/portfolio/summary' && request.method === 'GET') {
     const today = new Date().toISOString().slice(0, 10);

@@ -54,6 +54,12 @@ export function activityFields(input, reportType) {
   }
   return fields;
 }
+
+// Bill summaries describe the agent's accounting rather than a policyholder.
+export function isClientActivity(input, reportType) {
+  const fields = activityFields(input, reportType);
+  return fields.recordType !== 'commission-summary' && /^\d{9,10}$/.test(String(fields.policyNumber || '').trim());
+}
 // PDF text items sometimes contain several adjacent column headings.
 const headerPattern = /\b(?:Name of (?:the )?Assured|Name of Life Assured|PH Name|Client Name|Customer Name|Policy\s*(?:No\.?|Number)|Premium Due Date|Premium Amount|Pln\/Tm|D\.?O\.?C\.?|DueDt|Risk Date|Adj\.?\s*Date|InstPrem|TotPrem|EstCom|Commn\.?|CBO|FUP|Flg|Mod|Due Date|Due|GST|S\.?No\.?|Description|Premium|Commission|Payment|Recovery)\b/gi;
 function splitHeaders(cells) {

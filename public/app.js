@@ -362,7 +362,7 @@ async function loadPortfolio(offset = 0) {
     if (activePage === 'payments') {
       const activityOffset = portfolio.activityOffset || 0;
       const result = await api('/api/portfolio/activity?offset=' + activityOffset + '&kind=' + encodeURIComponent(portfolio.activityKind || 'all'));
-      Object.assign(update, { activity: result.entries, activityMore: result.more, activityOffset });
+      Object.assign(update, { activity: result.entries, activityMore: result.more, activityNextOffset: result.nextOffset, activityOffset });
     }
     if (activePage === 'customers') {
       const result = await api('/api/portfolio/clients?offset=' + offset + '&q=' + encodeURIComponent(search.trim()));
@@ -728,12 +728,18 @@ document.addEventListener('click', async e => {
     await loadPortfolio(Math.max(0, portfolio.offset + (action === 'clients-next' ? 50 : -50)));
   }
   if (action === 'activity-prev' || action === 'activity-next') {
-    portfolio.activityOffset = Math.max(0, (portfolio.activityOffset || 0) + (action === 'activity-next' ? 50 : -50));
+    const history = portfolio.activityHistory || [];
+    if (action === 'activity-next' && portfolio.activityNextOffset != null) {
+      history.push(portfolio.activityOffset || 0);
+      portfolio.activityOffset = portfolio.activityNextOffset;
+    } else if (action === 'activity-prev') portfolio.activityOffset = history.pop() || 0;
+    portfolio.activityHistory = history;
     await loadPortfolio();
   }
   if (action === 'activity-kind') {
     portfolio.activityKind = e.target.closest('[data-kind]').dataset.kind;
     portfolio.activityOffset = 0;
+    portfolio.activityHistory = [];
     await loadPortfolio();
   }
   if (action === 'clear-search') { search = ''; searchInput.value = ''; render(); }
