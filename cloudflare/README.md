@@ -40,3 +40,17 @@ Review `/privacy.html` and add the operator's identity and contact details befor
 Optional private OCR is in `../ocr`. Deploy the container behind a trusted HTTPS proxy on approved infrastructure. Set `OCR_SERVICE_URL` and `OCR_SERVICE_TOKEN` as Worker secrets and `OCR_TOKEN` on the container. Each agent must opt in. Scanned reports already imported need an administrator-controlled reprocessing procedure. The container uses Poppler and Tesseract, with a ten-page English limit.
 
 Review the [Google Workspace user data policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) and [restricted-scope requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification). External apps in Testing may receive refresh tokens that expire after seven days.
+
+## Fund NAV scheduler
+
+The Worker checks the public [LIC Plan NAV page](https://licindia.in/plan-nav1)
+every six hours using its linked daily NAV feed. It records the date supplied by
+LIC, plan number, fund, SFIN, face value, NAV, repurchase and sale values.
+Unchanged snapshots are deduplicated. Corrections for the same date are retained.
+Failed checks keep the previous data and retry after 30 minutes. The feed does
+not backfill dates before the scheduler started.
+
+Apply D1 migration `0014_fund_nav.sql` before deploying the Worker. The
+existing minute cron drives the scheduler. **Fund NAV** shows saved values,
+date filters and up to 90 saved dates of history per plan and SFIN.
+Cloudflare D1 write quotas apply to the initial import and subsequent changes.

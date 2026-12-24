@@ -186,6 +186,9 @@ tbody tr:hover { background: #f2f9f7; }
 .settings-details { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 15px; }
 .settings-details summary { color: var(--ink); font-weight: 650; cursor: pointer; }
 .settings-details form, .settings-details ul { margin-top: 14px; }
+.nav-filters { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; padding: 0 22px 16px; }
+.nav-filters label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+.nav-filters input, .nav-filters select { min-height: 40px; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: #fbfdfd; color: var(--ink); }
 .profile-panel > button, .workspace-notice > button { margin-left: auto; }
 .workspace-notice { background: #fff; border: 1px solid var(--line); border-radius: 16px; margin-bottom: 18px; }
 .search-section { padding: 20px 23px; }
