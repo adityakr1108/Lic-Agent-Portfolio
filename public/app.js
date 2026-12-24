@@ -1,4 +1,9 @@
+import { recognizeImage } from './scanner.js';
+
 const paths = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  camera: '<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   wallet: '<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h5m-5 0v2"/>',
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/>',
@@ -56,6 +61,9 @@ let linkSearchTimer;
 let linkSearchId = 0;
 let authMode = 'signin';
 let signupEmail = '';
+let scanRun = 0;
+let scanPending = [];
+let scanText = '';
 const main = document.querySelector('#main-content');
 const overlay = document.querySelector('#overlay');
 const searchInput = document.querySelector('#global-search');
@@ -87,6 +95,81 @@ function actionLabel() { return state.connected ? (busy ? 'Syncing…' : 'Sync G
 function heading(title, subtitle, actions = '') {
   return `<div class="page-heading"><div><h1>${title}</h1><p class="subtitle">${subtitle}</p></div>${actions}</div>`;
 }
+function entryActions() {
+  return '<div class="heading-actions"><button class="primary" data-action="new-client">' + icon('plus') + 'Add client</button>'
+    + '<button class="secondary" data-action="scan-client">' + icon('camera') + 'Scan document</button></div>';
+}
+const entryFields = [
+  ['clientName','Client name','text',true], ['policyNumber','Policy number','text',true],
+  ['clientId','Client ID','text'], ['phone','Mobile number','tel'], ['email','Email address','email'],
+  ['planName','Plan name','text'], ['planTerm','Plan / term','text'], ['premiumAmount','Premium amount (INR)','number'],
+  ['frequency','Payment frequency','text'], ['dueDate','Next due date','date'], ['dueMonth','Due month (MM/YYYY)','text'],
+  ['commencementDate','Commencement date','date'], ['maturityDate','Maturity date','date'],
+  ['sumAssured','Sum assured (INR)','number'], ['status','Policy status','text']
+];
+function inputDate(value) {
+  const s = String(value || '');
+  const m = s.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+  return m ? m[3] + '-' + m[2] + '-' + m[1] : s;
+}
+function openEntry(fields = {}, scanFirst = false) {
+  if (overlay.hidden) lastFocus = document.activeElement;
+  document.querySelector('.drawer-head > span').textContent = 'CLIENT ENTRY';
+  document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">Add client portfolio</h2>'
+    + '<p class="detail-copy">Enter policyholder details or scan a clear image of an LIC document.</p>'
+    + '<div class="scan-options"><label class="secondary">' + icon('camera') + 'Take photo<input class="file-input" type="file" accept="image/*" capture="environment" data-scan></label>'
+    + '<label class="secondary">' + icon('upload') + 'Upload image<input class="file-input" type="file" accept="image/jpeg,image/png,image/webp" data-scan></label></div>'
+    + '<p id="scan-status" class="detail-copy" role="status">Images are read on your device. Only extracted text is sent for processing.</p>'
+    + '<form id="client-entry-form"><p><label>Link an existing client (optional)<br><input id="link-client-search" autocomplete="off"></label>'
+    + '<input type="hidden" name="existingClientId"><span id="link-client-results"></span></p><div class="entry-grid">'
+    + entryFields.map(([key,label,type,required]) => {
+      let value = fields[key] ?? '';
+      if (type === 'date') value = inputDate(value);
+      if (type === 'number') value = String(value).replace(/,/g, '');
+      return '<label>' + esc(label) + (required ? ' *' : '') + '<input name="' + key + '" type="' + type + '" value="' + esc(value)
+        + '" maxlength="100" ' + (required ? 'required' : '') + (type === 'number' ? ' min="0" step="0.01"' : '') + '></label>';
+    }).join('') + '</div>'
+    + (scanText ? '<details class="history-item"><summary>Extracted text</summary><pre class="report-text">' + esc(scanText) + '</pre></details>' : '')
+    + '<div class="toolbar"><button class="primary" type="submit">Save client portfolio</button>'
+    + (scanPending.length > 1 ? '<button class="secondary" type="button" data-action="scan-skip">Skip this record</button>' : '') + '</div></form>';
+  overlay.hidden = false;
+  document.querySelector('#close-drawer').focus();
+  if (scanFirst) document.querySelector('#scan-status').textContent = 'Choose Take photo or Upload image to start.';
+}
+async function scanImage(file) {
+  const run = ++scanRun;
+  const status = document.querySelector('#scan-status');
+  if (!status || !file) return;
+  const update = message => { if (run === scanRun && status.isConnected) status.textContent = message; };
+  try {
+    update('Preparing image…');
+    const result = await recognizeImage(file, update);
+    if (run !== scanRun) return;
+    scanText = result.text;
+    update('Extracting policy fields…');
+    const parsed = await api('/api/portfolio/clients/scan', { text: result.text });
+    if (run !== scanRun) return;
+    scanPending = parsed.candidates.slice();
+    let saved = 0;
+    if (result.confidence >= 75) {
+      while (scanPending.length && run === scanRun) {
+        try { await api('/api/portfolio/clients', { fields: scanPending[0] }); scanPending.shift(); saved++; }
+        catch { break; }
+      }
+    }
+    if (run !== scanRun) return;
+    if (saved) { await loadPortfolio(); toast(saved + ' client record(s) saved.'); }
+    if (scanPending.length) {
+      openEntry(scanPending[0]);
+      document.querySelector('#scan-status').textContent = 'Check the extracted fields before saving this record.';
+    } else if (saved) {
+      closePayment(); navigate('customers');
+    } else {
+      openEntry();
+      document.querySelector('#scan-status').textContent = 'No complete labelled policy was detected. Enter the missing details below.';
+    }
+  } catch (error) { update(error.message || 'The image could not be read. Try a clearer photo.'); }
+}
 function mainAction() {
   if (state.cloud) return state.connected
     ? `<button class="primary" data-action="cloud-sync" ${busy || cloudGmail?.syncing ? 'disabled' : ''}>${icon('refresh')}${cloudGmail?.syncing ? 'Syncing Gmail…' : 'Sync Gmail'}</button>`
@@ -94,7 +177,7 @@ function mainAction() {
   return `<button class="primary" data-action="gmail-action" ${busy ? 'disabled' : ''}>${icon(state.connected ? 'refresh' : 'link')}${actionLabel()}</button>`;
 }
 function accountPage() {
-  return '<section class="panel integration-panel account-panel"><h1>LIC Agent Portfolio</h1>'
+  return '<section class="panel integration-panel account-panel"><div class="account-brand"><span class="account-mark">' + icon('shield') + '</span> LIC Portfolio</div><h1>Agent workspace</h1><p class="subtitle">Secure access to your client and policy portfolio.</p>'
     + '<div class="toolbar"><button class="secondary" data-action="show-signin">Sign in</button><button class="secondary" data-action="show-signup">Sign up</button></div>'
     + (authMode === 'signin'
       ? '<h2>Sign in</h2><p>Use the Google account registered during signup.</p><a class="primary drawer-link" href="/auth/signin">Continue with Google</a>'
@@ -163,12 +246,16 @@ function paymentTable(rows, title, subtitle, viewAll = false) {
 function overview() {
   if (state.cloud && state.connected) {
     const s = portfolio.summary;
-    return heading('Portfolio overview', 'Client and policy records imported from LIC reports.')
+    return heading('Portfolio overview', 'Your client, policy and premium activity in one workspace.', entryActions())
+      + '<section class="overview-banner"><div><span class="banner-label"><i></i> WORKSPACE CONNECTED</span><h2>Your portfolio workspace</h2>'
+      + '<p>Explore policyholder records and reports from your connected Gmail account.</p>'
+      + '<button class="banner-button" data-page="reports">Browse LIC reports ' + icon('arrow') + '</button></div>'
+      + '<div class="banner-art" aria-hidden="true">' + icon('shield') + '</div></section>'
       + '<div class="stats">'
       + stat('Clients', s?.clients ?? '—', 'Imported records', 'users', 'purple')
       + stat('Policies', s?.policies ?? '—', 'Imported records', 'wallet', 'teal')
       + stat('Upcoming due dates', s?.upcoming ?? '—', 'Next 30 days', 'clock', 'amber')
-      + stat('Upcoming', s?.upcoming ?? '—', 'Due within 30 days', 'shield', 'purple')
+      + stat('LIC reports', cloudGmail?.imported ?? '—', 'Source reports', 'book', 'purple')
       + '</div>' + upcomingTable(s?.dueWithin30Days || [])
       + '<div class="toolbar"><button class="secondary" data-page="reports">Browse LIC reports</button></div>';
   }
@@ -264,7 +351,7 @@ function openActivity(id) {
 }
 function customers() {
   if (state.cloud && state.connected) {
-    return heading('Clients', 'Search by client name, client ID or policy number.')
+    return heading('Clients', 'Search and manage client portfolios and policies.', entryActions())
       + '<section class="panel"><div class="panel-head"><div><h2>Client portfolios</h2><p>Automatically imported records</p></div></div>'
       + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy numbers</th><th>Due date / month</th><th>Policies</th><th></th></tr></thead><tbody>'
         + portfolio.clients.map(c => '<tr tabindex="0" role="button" data-client="' + esc(c.id) + '"><td>' + esc(c.clientName) + '</td><td>'
@@ -421,7 +508,7 @@ async function findLinkClients(input) {
     const result = await api('/api/portfolio/clients?q=' + encodeURIComponent(input.value.trim()));
     if (id !== linkSearchId || !results.isConnected) return;
     results.innerHTML = result.clients.slice(0, 8).map(c => '<button type="button" class="text-button" data-link-client="'
-      + esc(c.id) + '">' + esc(c.clientName) + ' · ' + esc(c.clientId || 'No client ID') + '</button>').join('')
+      + esc(c.id) + '" data-name="' + esc(c.clientName) + '">' + esc(c.clientName) + ' · ' + esc(c.clientId || 'No client ID') + '</button>').join('')
       || '<small>No matching clients.</small>';
   } catch (error) { toast(error.message); }
 }
@@ -644,6 +731,10 @@ function render() {
     document.querySelector('.profile span').textContent = state.connected ? 'Private reports' : 'Public catalog';
   }
   main.innerHTML = ({ overview, payments, customers, reports: reportsPage, review: reviewPage, gmail: gmailPage, schemes: schemesPage })[page]();
+  main.querySelectorAll('table').forEach(table => {
+    const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    table.querySelectorAll('tbody tr').forEach(row => [...row.cells].forEach((cell, i) => { cell.dataset.label = labels[i] || ''; }));
+  });
 }
 function openPayment(id) {
   const r = state.rows.find(x => x.id === id);
@@ -660,6 +751,7 @@ function openPayment(id) {
   overlay.hidden = false; document.querySelector('#close-drawer').focus();
 }
 function closePayment() {
+  scanRun++; scanPending = []; scanText = '';
   overlay.hidden = true; selectedId = null;
   if (lastFocus?.isConnected) lastFocus.focus();
 }
@@ -698,7 +790,9 @@ document.addEventListener('click', async e => {
   if (draft) { openDraft(draft.dataset.draft); return; }
   const link = e.target.closest('[data-link-client]');
   if (link) {
-    document.querySelector('#draft-form [name="existingClientId"]').value = link.dataset.linkClient;
+    document.querySelector('[name="existingClientId"]').value = link.dataset.linkClient;
+    const name = document.querySelector('#client-entry-form [name="clientName"]');
+    if (name) name.value = link.dataset.name || name.value;
     document.querySelector('#link-client-search').value = link.textContent;
     document.querySelector('#link-client-results').textContent = 'Client selected.';
     return;
@@ -706,6 +800,19 @@ document.addEventListener('click', async e => {
   const row = e.target.closest('[data-payment]');
   if (row) { openPayment(row.dataset.payment); return; }
   const action = e.target.closest('[data-action]')?.dataset.action;
+  if (action === 'new-client' || action === 'scan-client') {
+    scanRun++; scanPending = []; scanText = '';
+    openEntry({}, action === 'scan-client');
+    if (action === 'scan-client') {
+      const selector = matchMedia('(pointer: coarse)').matches ? '[data-scan][capture]' : '[data-scan]:not([capture])';
+      document.querySelector(selector)?.click();
+    }
+  }
+  if (action === 'scan-skip') {
+    scanPending.shift();
+    if (scanPending.length) openEntry(scanPending[0]);
+    else closePayment();
+  }
   if (action === 'show-signin' || action === 'show-signup') {
     authMode = action === 'show-signin' ? 'signin' : 'signup'; render();
   }
@@ -792,12 +899,28 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.matches('[data-scan]')) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) scanImage(file);
+  }
   if (e.target.id === 'period') { period = e.target.value; render(); }
   if (e.target.id === 'status-filter') { statusFilter = e.target.value; render(); }
   if (e.target.id === 'scheme-category') { schemeCategory = e.target.value; schemePage = 1; document.querySelector('#scheme-results').innerHTML = schemeResults(); }
   if (e.target.id === 'scheme-status') { schemeStatus = e.target.value; schemePage = 1; document.querySelector('#scheme-results').innerHTML = schemeResults(); }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'client-entry-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      await api('/api/portfolio/clients', { fields: Object.fromEntries(new FormData(form)) });
+      if (scanPending.length) scanPending.shift();
+      if (scanPending.length) { openEntry(scanPending[0]); toast('Client saved.'); }
+      else { closePayment(); navigate('customers'); toast('Client portfolio saved.'); }
+    } catch (error) { toast(error.message); button.disabled = false; }
+  }
   if (e.target.id === 'signup-form' || e.target.id === 'verify-form') {
     e.preventDefault();
     const form = e.target, values = Object.fromEntries(new FormData(form));
@@ -830,7 +953,7 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'link-client-search') {
-    document.querySelector('#draft-form [name="existingClientId"]').value = '';
+    document.querySelector('[name="existingClientId"]').value = '';
     document.querySelector('#link-client-results').textContent = '';
     linkSearchId++;
     clearTimeout(linkSearchTimer);
@@ -858,7 +981,7 @@ overlay.addEventListener('click', e => { if (e.target === overlay) closePayment(
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !overlay.hidden) closePayment();
   if (e.key === 'Tab' && !overlay.hidden) {
-    const focusable = [...overlay.querySelectorAll('button, a[href], summary')];
+    const focusable = [...overlay.querySelectorAll('button:not(:disabled), a[href], summary, input:not([type="hidden"]), select, textarea')];
     const first = focusable[0], last = focusable[focusable.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }

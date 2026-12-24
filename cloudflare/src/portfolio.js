@@ -1,5 +1,6 @@
 import { seal, open, indexKey, indexHash } from './vault.js';
 import { activityFields, isClientActivity, clientActivityFields } from './report-tables.js';
+import { scanCandidates } from './scan-parser.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -190,6 +191,7 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
   for (const k of ['premiumAmount', 'sumAssured']) {
     if (text(input?.[k]) && !amount(input[k])) return reply({ error: 'Use a valid amount for ' + k + '.' }, 400);
   }
+  if (text(input?.dueMonth) && !monthValue(input.dueMonth)) return reply({ error: 'Use a valid due month.' }, 400);
   const f = cleanFields(input, contact);
   if (!f.clientName || !/^[A-Z0-9/-]{6,30}$/i.test(f.policyNumber) || !/\d/.test(f.policyNumber)) {
     return reply({ error: 'Client name and a valid policy number are required.' }, 400);
@@ -352,6 +354,25 @@ export async function portfolioRoute(request, env, agent) {
   const url = new URL(request.url), path = url.pathname;
   if (!agent || !await one(env.DB, 'SELECT id FROM agents WHERE id=?', agent)) return reply({ error: 'Sign in first.' }, 401);
   if (request.method === 'POST' && (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio')) return reply({ error: 'Invalid request origin.' }, 403);
+  if (path === '/api/portfolio/clients/scan' && request.method === 'POST') {
+    if (Number(request.headers.get('content-length') || 0) > 70000) return reply({ error: 'Scan text is too large.' }, 413);
+    const raw = await request.text();
+    if (raw.length > 70000) return reply({ error: 'Scan text is too large.' }, 413);
+    let data;
+    try { data = JSON.parse(raw); } catch { return reply({ error: 'Invalid scan text.' }, 400); }
+    return reply({ candidates: scanCandidates(data.text) });
+  }
+  if (path === '/api/portfolio/clients' && request.method === 'POST') {
+    let data;
+    try { data = await body(request); } catch { return reply({ error: 'Invalid client details.' }, 400); }
+    const fields = data.fields || {};
+    if (!/^\d{9,10}$/.test(text(fields.policyNumber)) || !/\p{L}/u.test(text(fields.clientName))) {
+      return reply({ error: 'Enter a client name and a 9 or 10 digit policy number.' }, 400);
+    }
+    if (fields.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(fields.email))) return reply({ error: 'Enter a valid email address.' }, 400);
+    if (fields.phone && !/^\+?[\d ()-]{7,20}$/.test(text(fields.phone))) return reply({ error: 'Enter a valid phone number.' }, 400);
+    return confirmDraft(env, agent, { message_id: null, received_at: Date.now() }, fields, true, true);
+  }
   if (path === '/api/portfolio/activity' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(10000000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
     const type = { commission: 'Commission bill', premium: 'Premium due list' }[url.searchParams.get('kind')];

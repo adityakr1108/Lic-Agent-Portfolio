@@ -49,6 +49,28 @@ test('report status follows automatic import progress', () => {
   assert.equal(reportImportStatus({}), 'Waiting for import');
 });
 
+test('manual client entry validates, saves and isolates records', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com', other = 'two@example.com';
+  const request = fields => new Request('https://app.example/api/portfolio/clients', { method: 'POST',
+    headers: { Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields }) });
+  try {
+    for (const id of [agent, other]) db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(id, id);
+    const invalid = await portfolioRoute(request({ clientName: 'Sample Person' }), env, agent);
+    assert.equal(invalid.status, 400);
+    const saved = await portfolioRoute(request({ clientName: 'Sample Person', policyNumber: '123456789',
+      premiumAmount: '6000', dueDate: '2026-11-28', email: 'sample@example.com' }), env, agent);
+    assert.equal(saved.status, 200);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM client_policies WHERE agent_id=?').get(agent).n, 1);
+    const listing = await portfolioRoute(new Request('https://app.example/api/portfolio/clients'), env, other);
+    assert.equal((await listing.json()).clients.length, 0);
+    const invalidOrigin = await portfolioRoute(new Request('https://app.example/api/portfolio/clients', { method: 'POST',
+      body: JSON.stringify({ fields: {} }) }), env, agent);
+    assert.equal(invalidOrigin.status, 403);
+  } finally { db.db.close(); }
+});
+
 test('queue dispatches opaque jobs in batches and imports each only once', async () => {
   const db = new D1(), original = globalThis.fetch, messages = [];
   const env = { DB: db, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret',
