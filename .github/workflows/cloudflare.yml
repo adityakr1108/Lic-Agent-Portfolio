@@ -39,12 +39,24 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node check-deploy.js
+      - name: Check Cloudflare deployment credentials
+        id: credentials
+        shell: bash
+        run: |
+          if [[ -n "$CLOUDFLARE_ACCOUNT_ID" && -n "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cloudflare deployment skipped. Configure repository secrets to enable it."
+          fi
       - name: Apply D1 migrations
+        if: steps.credentials.outputs.ready == 'true'
         run: npx wrangler d1 migrations apply lic-policy-db --remote
       - name: Bootstrap existing catalog
-        if: github.event_name == 'workflow_dispatch' && inputs.seed
+        if: steps.credentials.outputs.ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.seed
         run: |
           npm run seed:sql
           npx wrangler d1 execute lic-policy-db --remote --file seed.sql
       - name: Deploy Worker and assets
+        if: steps.credentials.outputs.ready == 'true'
         run: npm run deploy
