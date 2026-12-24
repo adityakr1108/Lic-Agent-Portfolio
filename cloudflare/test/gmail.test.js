@@ -21,6 +21,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0006_manual_sync.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0007_automatic_portfolio.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0008_layout_diagnostics.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0009_retry_multiline_headers.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -44,6 +45,10 @@ test('PDF table headings map policy rows and automatic imports populate portfoli
   const rows = tableRows(lines);
   assert.equal(rows[0].clientName, 'Sample Person');
   assert.equal(rows[0].dueDate, '27/12/2026');
+  const combined = tableRows([[{ x: 0, end: 100, text: 'Policy No' }], [{ x: 0, end: 100, text: 'Name of Life Assured' }],
+    [{ x: 0, end: 300, text: '1. SAMPLE PERSON 123456789 000 16 27/12/2026 14/08/2008' }]]);
+  assert.equal(combined[0].clientName, 'SAMPLE PERSON');
+  assert.equal(combined[0].policyNumber, '123456789');
   const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
   const agent = 'one@example.com', msg = 'msg1';
   try {

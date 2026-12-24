@@ -171,7 +171,7 @@ async function extractReport(access, id, env, agent, settings) {
           await one(env.DB, 'SELECT text_cipher FROM portfolio_attachments WHERE agent_id=? AND content_hash=?', agent, doc.hash);
         if (cached) {
           const saved = cached.text_cipher ? JSON.parse(await open(env, cached.text_cipher, 'attachment:' + agent + ':' + doc.hash)) : cached;
-          if (Array.isArray(saved.rows) && Array.isArray(saved.layouts)) {
+          if (saved.layoutVersion === 2 && Array.isArray(saved.rows) && Array.isArray(saved.layouts)) {
             doc.text = saved.text; doc.rows = saved.rows; doc.layouts = saved.layouts; doc.warning = saved.warning || null;
             documents.push(doc);
             continue;
@@ -474,7 +474,7 @@ export async function runGmailTick(env, now = Date.now(), target = null) {
           for (const doc of report.documents.filter(d => d.hash && d.text)) {
             changes.push(statement(env.DB, `INSERT INTO portfolio_attachments(agent_id,content_hash,text_cipher) VALUES (?,?,?)
               ON CONFLICT(agent_id,content_hash) DO UPDATE SET text_cipher=excluded.text_cipher`,
-              email, doc.hash, await seal(env, JSON.stringify({ text: doc.text, rows: doc.rows || [], layouts: doc.layouts || [], warning: doc.warning }), 'attachment:' + email + ':' + doc.hash)));
+              email, doc.hash, await seal(env, JSON.stringify({ text: doc.text, rows: doc.rows || [], layouts: doc.layouts || [], layoutVersion: 2, warning: doc.warning }), 'attachment:' + email + ':' + doc.hash)));
           }
           changes.push(queuePortfolioImport(env.DB, email, job.message_id));
         }

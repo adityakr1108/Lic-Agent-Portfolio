@@ -61,6 +61,8 @@ export function pdfLines(content) {
 export function tableRows(lines, includeContact = false) {
   let columns = null;
   const rows = [];
+  const hasPolicyHeader = lines.some(cells => /\bpolicy\b/i.test(cells.map(c => c.text).join(' ')));
+  const hasNameHeader = lines.some(cells => /\b(?:name|life assured)\b/i.test(cells.map(c => c.text).join(' ')));
   for (const cells of lines) {
     const mapped = cells.map(c => ({ ...c, key: headings.find(([, re]) => re.test(normalize(c.text)))?.[0] }));
     const keys = mapped.map(c => c.key).filter(Boolean);
@@ -91,6 +93,21 @@ export function tableRows(lines, includeContact = false) {
     if (Object.keys(extra).length) fields.extra = extra;
     rows.push(fields);
     if (rows.length >= 3000) break;
+  }
+  // Some LIC bills place the heading over multiple lines and combine the row
+  // into a single PDF text item. The name precedes the policy number there.
+  if (hasPolicyHeader && hasNameHeader) {
+    const found = new Set(rows.map(r => r.policyNumber));
+    for (const cells of lines) {
+      const line = cells.map(c => c.text).join(' ').replace(/\s+/g, ' ').trim();
+      const match = line.match(/^(?:\d{1,5}[.)]?\s+)?([\p{L}][\p{L} .'-]{1,79}?)\s+(\d{9,10})(?:\s+(.+))?$/u);
+      if (!match || found.has(match[2])) continue;
+      const fields = { clientName: match[1].trim(), policyNumber: match[2] };
+      const tail = includeContact ? match[3] : match[3]?.replace(/\S+@\S+|\b\d{10}\b/g, '[redacted]');
+      if (tail) fields.extra = { 'Additional source columns': tail.slice(0, 160) };
+      rows.push(fields); found.add(match[2]);
+      if (rows.length >= 3000) break;
+    }
   }
   return rows;
 }
