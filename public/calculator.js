@@ -19,6 +19,24 @@ const frequencies = { yearly: ['Yearly', 1], half: ['Half-yearly', 2], quarter: 
 const initial = () => ({ source: 'sample', plan: '714', age: '30', term: '25', pay: '25', sum: '200000',
   customPlan: '', frequency: 'yearly', basis: 'premium', base: '', rider: '', tax: '', scale: false });
 let values = initial();
+let catalogPlans = [];
+let notice = '';
+const catalogKey = r => 'catalog:' + r.id;
+const catalogPlan = key => catalogPlans.find(r => catalogKey(r) === key);
+function quoteOptions() {
+  const options = catalogPlans.map(r => [catalogKey(r),
+    [r.planNo, r.name, r.uin, r.status === 'Withdrawn' ? 'Withdrawn' : ''].filter(Boolean).join(' · ')]);
+  for (const [n, p] of Object.entries(plans)) {
+    if (values.plan === n || !catalogPlans.some(r => String(r.planNo) === n)) options.push([n, n + ' · ' + p.name + ' (sample plan)']);
+  }
+  return [...options, ['other', 'Other plan']];
+}
+export function selectCalculatorScheme(scheme) {
+  if (!scheme?.id) return false;
+  notice = '';
+  values = { ...initial(), source: 'quote', plan: catalogKey(scheme), age: '', term: '', pay: '', sum: '' };
+  return true;
+}
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const rupees = n => '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const round = n => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -46,15 +64,22 @@ function select(name, label, options) {
   return `<label class="calc-field"><span>${label}</span><select name="${name}">${options.map(([v, text]) =>
     `<option value="${escape(v)}" ${values[name] === v ? 'selected' : ''}>${escape(text)}</option>`).join('')}</select></label>`;
 }
-export function calculatorPage() {
+export function calculatorPage(records) {
+  if (Array.isArray(records)) catalogPlans = records.filter(r => r.id && r.name)
+    .slice().sort((a, b) => Number(a.status === 'Withdrawn') - Number(b.status === 'Withdrawn')
+      || String(a.name).localeCompare(String(b.name)));
+  if (values.source === 'quote' && values.plan.startsWith('catalog:') && !catalogPlan(values.plan)) {
+    values.plan = 'other'; values.customPlan = '';
+  }
   const sample = values.source === 'sample';
   const plan = plans[values.plan];
   return `<div class="page-heading"><div><h1>Premium calculator</h1><p class="subtitle">Explore LIC illustrative premiums or calculate from a verified quote.</p></div></div>
+    ${notice ? `<p class="catalog-warning">${escape(notice)}</p>` : ''}
     <div class="calc-layout"><section class="panel calc-panel"><div class="calc-section-title"><span class="calc-step">01</span><div><h2>Policy details</h2><p>Choose the source and enter the policy terms.</p></div></div>
     <form id="premium-calculator" autocomplete="off">
       <div class="calc-grid">
         ${select('source', 'Calculation source', [['sample','LIC brochure sample'], ['quote','Enter verified quote']])}
-        ${select('plan', 'Plan', [...Object.entries(plans).map(([n,p]) => [n, `${n} · ${p.name}`]), ...(sample ? [] : [['other','Other plan']])])}
+        ${select('plan', 'Plan', sample ? Object.entries(plans).map(([n,p]) => [n, `${n} · ${p.name}`]) : quoteOptions())}
         ${!sample && values.plan === 'other' ? input('customPlan','Plan name','text','maxlength="100"') : ''}
         ${input('age','Entry age','number','min="0" max="120" step="1"')}
         ${input('sum','Basic sum assured (₹)','number','min="1" step="1"')}
@@ -71,7 +96,7 @@ export function calculatorPage() {
         ${input('base',values.basis === 'rate' ? 'Rate per ₹1,000 (₹)' : 'Base premium per instalment (₹)','number','min="0.01" step="0.01"')}
         ${input('rider','Rider premium per instalment (₹)','number','min="0" step="0.01"','Optional, from your quote.')}
         ${input('tax','Tax per instalment (₹)','number','min="0" step="0.01"','Leave blank if unknown.')}
-      </div><p class="calc-note">Use the rate or premium applicable to this exact age, term, sum assured and payment mode, after any rebates. Include tax only when confirmed.</p>`}
+      </div><p class="calc-note">Use the rate or premium applicable to this exact age, term, sum assured and payment mode, after any rebates. Include tax only when confirmed. A quote is needed for plans without published sample rates.</p>`}
       <button type="button" class="secondary" id="calc-reset">Reset calculator</button>
     </form></section>
     <section class="panel calc-panel calc-result" aria-live="polite"><div class="calc-section-title"><span class="calc-step">03</span><div><h2>Premium breakdown</h2><p>Illustrative payment summary</p></div></div><div id="calc-output"></div></section></div>
@@ -147,9 +172,20 @@ export function bindCalculator(root) {
     if (!name) return;
     values[name] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     if (['source','plan','basis'].includes(name)) {
-      if (name === 'source' && values.source === 'sample' && !plans[values.plan]) values.plan = '714';
+      if (name === 'source' && values.source === 'sample' && !plans[values.plan]) {
+        const number = String(catalogPlan(values.plan)?.planNo || '');
+        if (!plans[number]) {
+          values.source = 'quote';
+          notice = 'This plan has no published sample in the calculator. Enter a verified quote for the selected plan.';
+          redraw(); return;
+        }
+        values.plan = number;
+      }
+      notice = '';
       if (name === 'source' && values.source === 'quote') {
-        const p = plans[values.plan], i = p?.terms.indexOf(Number(values.term));
+        const number = values.plan, matches = catalogPlans.filter(r => String(r.planNo) === number && r.status === 'Listed');
+        const p = plans[number], i = p?.terms.indexOf(Number(values.term));
+        if (matches.length === 1) values.plan = catalogKey(matches[0]);
         values.pay = String(p?.payTerms?.[i] || Number(values.term) || 25);
       }
       if ((name === 'plan' || name === 'source') && values.source === 'sample') {
@@ -160,6 +196,6 @@ export function bindCalculator(root) {
     } else update();
   });
   form.addEventListener('submit', e => e.preventDefault());
-  root.querySelector('#calc-reset').addEventListener('click', () => { values = initial(); redraw(); });
+  root.querySelector('#calc-reset').addEventListener('click', () => { values = initial(); notice = ''; redraw(); });
   update();
 }

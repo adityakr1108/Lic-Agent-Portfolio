@@ -1,5 +1,5 @@
 import { recognizeImage } from './scanner.js';
-import { calculatorPage, bindCalculator } from './calculator.js';
+import { calculatorPage, bindCalculator, selectCalculatorScheme } from './calculator.js';
 
 const paths = {
   calculator: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h1m3 0h1m3 0h.1M8 15h1m3 0h1m3 0h.1M8 18h1m3 0h1m3 0h.1"/>',
@@ -504,11 +504,13 @@ async function openClient(id, offset = 0) {
             if (!details[k] && a.fields[k]) details[k] = a.fields[k];
           }
         }
+        const scheme = linkedScheme(details);
         return '<h3>Policy ' + esc(p.policyNumber) + '</h3><dl class="detail-list">'
           + portfolioFields.filter(([k]) => !['clientName', 'clientId', 'policyNumber'].includes(k) && details[k])
-            .map(([k, label]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(details[k]) + '</dd></div>').join('') + '</dl>';
+            .map(([k, label]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(details[k]) + '</dd></div>').join('') + '</dl>'
+          + (scheme ? '<button class="secondary" data-calc-scheme="' + esc(scheme.id) + '">' + icon('calculator') + 'Calculate premium</button>' : '');
       }).join('')
-      + '<h3>Policy report history</h3>' + (history.indexing ? '<p class="detail-copy">Older report links are being indexed automatically.</p>' : '')
+      + '<h3>Policy activity history</h3>' + (history.indexing ? '<p class="detail-copy">Older activity is being indexed automatically.</p>' : '')
       + (historyHtml || '<p class="detail-copy">No additional client fields found on this page.</p>')
       + '<div class="toolbar">' + (offset ? '<button class="secondary" data-client-page="' + esc(id) + '" data-offset="' + Math.max(0, offset - 25) + '">Previous</button>' : '')
       + (history.more ? '<button class="secondary" data-client-page="' + esc(id) + '" data-offset="' + (offset + 25) + '">Next</button>' : '') + '</div>';
@@ -589,6 +591,7 @@ function openScheme(id) {
   document.querySelector('.drawer-head > span').textContent = 'POLICY SCHEME DETAILS';
   document.querySelector('#drawer-content').innerHTML = `<div class="drawer-person"><span class="stat-icon purple">${icon('book')}</span>
     <span class="category-tag">${esc(r.category)}</span></div><h2 id="drawer-title">${esc(r.name)}</h2>
+    <button class="primary scheme-link" data-calc-scheme="${esc(r.id)}">${icon('calculator')}Calculate premium</button>
     <dl class="detail-list"><div><dt>Plan number</dt><dd>${esc(r.planNo || 'Not listed')}</dd></div>
     <div><dt>UIN</dt><dd>${esc(r.uin || 'Not listed')}</dd></div><div><dt>Listing status</dt><dd>${esc(r.status)}</dd></div>
     ${r.archive ? `<div><dt>Archive</dt><dd>${esc(r.archive)}</dd></div>` : ''}</dl>
@@ -631,11 +634,12 @@ async function refreshCatalog() {
 function linkedScheme(payment) {
   const normalize = s => String(s || '').toLowerCase().replace(/[’']/g, '').replace(/^lics?\s*/, '').replace(/[^a-z0-9]/g, '');
   if (payment.uin) return catalog.records.find(r => r.uin === payment.uin);
-  if (payment.planNo) {
-    const matches = catalog.records.filter(r => r.planNo === payment.planNo && r.status === 'Listed');
+  const number = payment.planNo || payment.planNumber || String(payment.planTerm || '').match(/^(\d{3})(?:\s*[-/]|$)/)?.[1];
+  if (number) {
+    const matches = catalog.records.filter(r => String(r.planNo) === String(number) && r.status === 'Listed');
     if (matches.length === 1) return matches[0];
   }
-  const name = normalize(payment.plan);
+  const name = normalize(payment.plan || payment.planName);
   if (!name || name === 'notfound') return null;
   const matches = catalog.records.filter(r => normalize(r.name) === name);
   return matches.length === 1 ? matches[0] : null;
@@ -690,7 +694,7 @@ function render() {
   const badge = state.registered ? state.registered[0].toUpperCase() : 'LE';
   document.querySelector('.profile-button .avatar').textContent = badge;
   document.querySelector('.top-avatar').textContent = badge;
-  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, calculator: calculatorPage, search: searchPage })[page]();
+  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, calculator: () => calculatorPage(catalog.records), search: searchPage })[page]();
   if (page === 'calculator') bindCalculator(main);
   main.querySelectorAll('table').forEach(table => {
     const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
@@ -735,6 +739,12 @@ async function cloudSync() {
   finally { busy = false; render(); }
 }
 document.addEventListener('click', async e => {
+  const calcScheme = e.target.closest('[data-calc-scheme]');
+  if (calcScheme) {
+    const scheme = catalog.records.find(r => r.id === calcScheme.dataset.calcScheme);
+    if (selectCalculatorScheme(scheme)) { closePayment(); navigate('calculator'); }
+    return;
+  }
   const nav = e.target.closest('[data-page]');
   if (nav) { navigate(nav.dataset.page); return; }
   const entry = e.target.closest('[data-entry]');
