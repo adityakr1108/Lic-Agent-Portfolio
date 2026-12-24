@@ -19,6 +19,22 @@ const headings = [
   ['phone', /^(?:mobile|mobile number|phone|phone number|contact number)$/]
 ];
 const normalize = s => String(s || '').toLowerCase().replace(/[.:()]/g, '').replace(/\s+/g, ' ').trim();
+export function layoutSummary(lines) {
+  const knownWords = ['policy','number','no','name','life','assured','client','customer','premium','date','commission','mode','plan','amount','due'];
+  const headers = [], policyShapes = [];
+  for (const cells of lines) {
+    const line = cells.map(c => c.text).join(' ');
+    if (/\b\d{9,10}\b/.test(line) && policyShapes.length < 3) {
+      policyShapes.push(cells.map(c => /^\d{9,10}$/.test(c.text) ? 'policy' : /^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/.test(c.text) ? 'date' : /^\d+$/.test(c.text) ? 'number' : 'text'));
+    }
+    const words = line.toLowerCase().match(/[a-z]+/g) || [];
+    if (words.includes('policy') && words.some(w => ['name','number','no'].includes(w)) && headers.length < 5) {
+      headers.push({ cells: cells.length, words: words.filter(w => knownWords.includes(w)),
+        mapped: cells.map(c => headings.find(([,re]) => re.test(normalize(c.text)))?.[0] || '-') });
+    }
+  }
+  return { headers, policyShapes };
+}
 export function pdfLines(content) {
   const lines = [];
   for (const item of content.items || []) {

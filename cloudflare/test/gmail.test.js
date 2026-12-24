@@ -20,6 +20,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0005_accounts.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0006_manual_sync.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0007_automatic_portfolio.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0008_layout_diagnostics.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;

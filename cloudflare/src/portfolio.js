@@ -190,6 +190,9 @@ export async function advancePortfolioImports(env, agent = null, limit = 5) {
       complete = true; return;
     }
     const report = JSON.parse(await open(env, reportRow.report_cipher, 'report:' + job.agent_id + ':' + job.message_id));
+    const layouts = (report.documents || []).map(d => ({ rows: d.rows?.length || 0, layouts: d.layouts || [] }));
+    await stmt(env.DB, 'UPDATE portfolio_imports SET layout_summary=? WHERE agent_id=? AND message_id=?',
+      JSON.stringify(layouts), job.agent_id, job.message_id).run();
     const settings = await one(env.DB, 'SELECT contact_enabled FROM agents WHERE id=?', job.agent_id);
     const rows = [], seen = new Set();
     for (const doc of [...(report.documents || []), { text: report.body || '' }]) {

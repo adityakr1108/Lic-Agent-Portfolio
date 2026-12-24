@@ -2,7 +2,7 @@ import { getDocumentProxy } from 'unpdf';
 import { load } from 'cheerio/slim';
 import { seal, open } from './vault.js';
 import { queuePortfolioImport, advancePortfolioImports } from './portfolio.js';
-import { pdfLines, tableRows } from './report-tables.js';
+import { pdfLines, tableRows, layoutSummary } from './report-tables.js';
 import { appSession } from './auth.js';
 
 export const LIC_SENDER = 'automailer.sdc@licindia.com';
@@ -99,11 +99,13 @@ export function reportHints(text) {
   return { policies, amounts: [...new Set(amounts)], lines };
 }
 async function pdfText(pdf, includeContact) {
-  const pages = [], rows = [];
+  const pages = [], rows = [], layouts = [];
   for (let n = 1; n <= Math.min(pdf.numPages, 30); n++) {
     const page = await pdf.getPage(n);
     const content = await page.getTextContent();
-    rows.push(...tableRows(pdfLines(content), includeContact));
+    const tableLines = pdfLines(content);
+    rows.push(...tableRows(tableLines, includeContact));
+    if (layouts.length < 3) layouts.push(layoutSummary(tableLines));
     const lines = [];
     for (const item of content.items) {
       if (!item.str?.trim() || !item.transform) continue;
@@ -116,7 +118,7 @@ async function pdfText(pdf, includeContact) {
       l.items.sort((a, b) => a.x - b.x).map(i => i.text).join(' ')).join('\n'));
     if (pages.join('\n').length > 100000) break;
   }
-  return { text: pages.join('\n').slice(0, 100000), rows: rows.slice(0, 3000) };
+  return { text: pages.join('\n').slice(0, 100000), rows: rows.slice(0, 3000), layouts };
 }
 function header(payload, name) {
   const values = (payload?.headers || []).filter(h => h.name.toLowerCase() === name.toLowerCase());
@@ -169,8 +171,8 @@ async function extractReport(access, id, env, agent, settings) {
           await one(env.DB, 'SELECT text_cipher FROM portfolio_attachments WHERE agent_id=? AND content_hash=?', agent, doc.hash);
         if (cached) {
           const saved = cached.text_cipher ? JSON.parse(await open(env, cached.text_cipher, 'attachment:' + agent + ':' + doc.hash)) : cached;
-          if (Array.isArray(saved.rows)) {
-            doc.text = saved.text; doc.rows = saved.rows; doc.warning = saved.warning || null;
+          if (Array.isArray(saved.rows) && Array.isArray(saved.layouts)) {
+            doc.text = saved.text; doc.rows = saved.rows; doc.layouts = saved.layouts; doc.warning = saved.warning || null;
             documents.push(doc);
             continue;
           }
@@ -472,7 +474,7 @@ export async function runGmailTick(env, now = Date.now(), target = null) {
           for (const doc of report.documents.filter(d => d.hash && d.text)) {
             changes.push(statement(env.DB, `INSERT INTO portfolio_attachments(agent_id,content_hash,text_cipher) VALUES (?,?,?)
               ON CONFLICT(agent_id,content_hash) DO UPDATE SET text_cipher=excluded.text_cipher`,
-              email, doc.hash, await seal(env, JSON.stringify({ text: doc.text, rows: doc.rows || [], warning: doc.warning }), 'attachment:' + email + ':' + doc.hash)));
+              email, doc.hash, await seal(env, JSON.stringify({ text: doc.text, rows: doc.rows || [], layouts: doc.layouts || [], warning: doc.warning }), 'attachment:' + email + ':' + doc.hash)));
           }
           changes.push(queuePortfolioImport(env.DB, email, job.message_id));
         }
