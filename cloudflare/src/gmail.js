@@ -156,7 +156,7 @@ async function extractReport(access, id, env, agent, settings) {
   const parts = partsOf(msg.payload);
   const attachments = parts.filter(p => p.filename || p.mimeType === 'application/pdf').slice(0, 20);
   const pdfs = attachments.filter(p => p.mimeType === 'application/pdf' || /\.pdf$/i.test(p.filename || ''));
-  if (reportType(subject) === 'Other LIC report' && !pdfs.length) return null;
+  // Keep all messages from the verified sender, including new report types.
   const documents = [];
   for (const part of pdfs.slice(0, 2)) {
     const doc = { name: String(part.filename || 'PDF report').slice(0, 200), text: '', warning: null };
@@ -433,7 +433,6 @@ export async function runGmailTick(env, now = Date.now(), target = null) {
     const started = account.scan_started || now;
     const after = account.scan_started ? account.scan_after : account.watermark ? Math.max(0, Math.floor((account.watermark - 7 * DAY) / 1000)) : null;
     const params = new URLSearchParams({ q: 'from:' + LIC_SENDER +
-      ' {filename:pdf subject:commission subject:premium subject:payment subject:maturity subject:claim subject:renewal}' +
       (after ? ' after:' + after : ''), maxResults: '50' });
     if (account.scan_token) params.set('pageToken', account.scan_token);
     let page;
@@ -452,8 +451,31 @@ export async function runGmailTick(env, now = Date.now(), target = null) {
       page.nextPageToken || null, started, email, owner));
     await env.DB.batch(ops);
     const job = await one(env.DB, 'SELECT * FROM gmail_jobs WHERE email=? AND next_at<=? ORDER BY reprocess DESC,next_at,message_id LIMIT 1', email, now);
-    if (job) {
-      try {
+    if (env.GMAIL_QUEUE) await dispatchGmailJobs(env, email, now);
+    else if (job) imported += await processGmailJob(env, email, job, access, now);
+    await statement(env.DB, `UPDATE gmail_accounts SET last_sync_at=?,last_error=NULL,failures=0,next_sync_at=?
+      WHERE email=? AND lease_owner=?`, now, now + (page.nextPageToken ? 60000 : 300000), email, owner).run();
+    return { synced: true };
+  } catch (e) {
+    outcome = 'error'; errorCode = e.status === 429 || e.status === 403 ? 'GMAIL_RATE_OR_ACCESS' : 'SYNC_FAILED';
+    if (e.status === 401) await statement(env.DB, 'UPDATE gmail_accounts SET access_expires=0 WHERE email=? AND lease_owner=?', email, owner).run();
+    const safe = /Google authorization expired|Gmail request failed|A report could not be imported/.test(e.message) ? e.message : 'Gmail sync failed. Retry or reconnect.';
+    await statement(env.DB, `UPDATE gmail_accounts SET last_error=?,failures=failures+1,next_sync_at=?
+      WHERE email=? AND lease_owner=?`, safe, now + Math.min(DAY, Math.max(Number.isFinite(e.retryMs) ? e.retryMs : 0, 900000 * 2 ** Math.min(account.failures, 6))), email, owner).run();
+    return { error: safe };
+  } finally {
+    try {
+      await statement(env.DB, 'UPDATE sync_runs SET finished_at=?,outcome=?,imported=?,error_code=? WHERE id=?',
+        Date.now(), outcome, imported, errorCode, runId).run();
+    } finally {
+      await statement(env.DB, 'UPDATE gmail_accounts SET lease_until=0,lease_owner=NULL WHERE email=? AND lease_owner=?', email, owner).run();
+    }
+  }
+}
+
+async function processGmailJob(env, email, job, access, now) {
+  if (!job) return 0;
+  try {
         const settings = await one(env.DB, 'SELECT ocr_enabled,contact_enabled FROM agents WHERE id=?', email);
         if (!settings) throw new Error('Agent unavailable.');
         const report = await extractReport(access, job.message_id, env, email, settings);
@@ -485,11 +507,11 @@ export async function runGmailTick(env, now = Date.now(), target = null) {
           try { await advancePortfolioImports(env, email, 3); }
           catch { console.error('Portfolio import will be retried.'); }
         }
-        if (report) imported++;
-      } catch (e) {
+        return report ? 1 : 0;
+  } catch (e) {
         if (e.status === 404) await statement(env.DB, 'DELETE FROM gmail_jobs WHERE email=? AND message_id=?', email, job.message_id).run();
         else {
-          if (e.status === 401) await statement(env.DB, 'UPDATE gmail_accounts SET access_expires=0 WHERE email=? AND lease_owner=?', email, owner).run();
+          if (e.status === 401) await statement(env.DB, 'UPDATE gmail_accounts SET access_expires=0 WHERE email=?', email).run();
           await statement(env.DB, `INSERT INTO processing_errors(agent_id,message_id,code,attempts,updated_at) VALUES (?,?,?,?,?)
             ON CONFLICT(agent_id,message_id) DO UPDATE SET attempts=excluded.attempts,updated_at=excluded.updated_at`,
             email, job.message_id, 'IMPORT_FAILED', job.attempts + 1, now).run();
@@ -500,24 +522,55 @@ export async function runGmailTick(env, now = Date.now(), target = null) {
           failure.retryMs = e.retryMs;
           throw failure;
         }
-      }
+  }
+
+  return 0;
+}
+
+// Queue messages contain opaque identifiers only. D1 remains the source of truth.
+export async function dispatchGmailJobs(env, target = null, now = Date.now()) {
+  if (!env.GMAIL_QUEUE) return;
+  await statement(env.DB, `UPDATE gmail_jobs SET dispatch_id=lower(hex(randomblob(16)))
+    WHERE dispatch_id IS NULL AND (? IS NULL OR email=?)`, target, target).run();
+  const jobs = await many(env.DB, `SELECT dispatch_id FROM gmail_jobs WHERE next_at<=? AND lease_until<=?
+    AND dispatched_at<? AND email IN (SELECT gmail_email FROM gmail_links) AND (? IS NULL OR email=?)
+    ORDER BY reprocess DESC,next_at LIMIT 100`, now, now, now - 600000, target, target);
+  if (!jobs.length) return;
+  const ids = jobs.map(j => j.dispatch_id);
+  await statement(env.DB, `UPDATE gmail_jobs SET dispatched_at=? WHERE dispatch_id IN (SELECT value FROM json_each(?))`,
+    now, JSON.stringify(ids)).run();
+  try { await env.GMAIL_QUEUE.sendBatch(ids.map(id => ({ body: { kind: 'gmail', id } }))); }
+  catch (e) {
+    await statement(env.DB, 'UPDATE gmail_jobs SET dispatched_at=0 WHERE dispatch_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).run();
+    throw e;
+  }
+}
+
+export async function consumeGmailJob(env, id) {
+  if (!/^[a-f0-9]{32}$/.test(id || '')) return;
+  const now = Date.now();
+  const job = await one(env.DB, `UPDATE gmail_jobs SET lease_until=? WHERE dispatch_id=? AND lease_until<=?
+    AND next_at<=? AND email IN (SELECT gmail_email FROM gmail_links) RETURNING *`, now + 300000, id, now, now);
+  if (!job) return;
+  try {
+    const account = await one(env.DB, 'SELECT * FROM gmail_accounts WHERE email=?', job.email);
+    if (!account) return;
+    let access;
+    if (account.access_cipher && account.access_expires > now + 60000) access = await open(env, account.access_cipher, 'access:' + job.email);
+    else {
+      const refresh = await open(env, account.refresh_cipher, 'refresh:' + job.email);
+      const credentials = await token(env, { grant_type: 'refresh_token', refresh_token: refresh });
+      access = credentials.access_token;
+      if (!access) throw new Error('Google authorization expired.');
+      await statement(env.DB, 'UPDATE gmail_accounts SET access_cipher=?,access_expires=? WHERE email=?',
+        await seal(env, access, 'access:' + job.email), now + (Number(credentials.expires_in) || 3600) * 1000, job.email).run();
     }
-    await statement(env.DB, `UPDATE gmail_accounts SET last_sync_at=?,last_error=NULL,failures=0,next_sync_at=?
-      WHERE email=? AND lease_owner=?`, now, now + 300000, email, owner).run();
-    return { synced: true };
-  } catch (e) {
-    outcome = 'error'; errorCode = e.status === 429 || e.status === 403 ? 'GMAIL_RATE_OR_ACCESS' : 'SYNC_FAILED';
-    if (e.status === 401) await statement(env.DB, 'UPDATE gmail_accounts SET access_expires=0 WHERE email=? AND lease_owner=?', email, owner).run();
-    const safe = /Google authorization expired|Gmail request failed|A report could not be imported/.test(e.message) ? e.message : 'Gmail sync failed. Retry or reconnect.';
-    await statement(env.DB, `UPDATE gmail_accounts SET last_error=?,failures=failures+1,next_sync_at=?
-      WHERE email=? AND lease_owner=?`, safe, now + Math.min(DAY, Math.max(Number.isFinite(e.retryMs) ? e.retryMs : 0, 900000 * 2 ** Math.min(account.failures, 6))), email, owner).run();
-    return { error: safe };
+    await processGmailJob(env, job.email, job, access, now);
+  } catch {
+    // Failed imports already record backoff. Token failures also need a retry delay.
+    await statement(env.DB, `UPDATE gmail_jobs SET next_at=CASE WHEN next_at<=? THEN ? ELSE next_at END,
+      dispatched_at=0,lease_until=0 WHERE dispatch_id=?`, now, now + 900000, id).run();
   } finally {
-    try {
-      await statement(env.DB, 'UPDATE sync_runs SET finished_at=?,outcome=?,imported=?,error_code=? WHERE id=?',
-        Date.now(), outcome, imported, errorCode, runId).run();
-    } finally {
-      await statement(env.DB, 'UPDATE gmail_accounts SET lease_until=0,lease_owner=NULL WHERE email=? AND lease_owner=?', email, owner).run();
-    }
+    await statement(env.DB, 'UPDATE gmail_jobs SET lease_until=0 WHERE dispatch_id=?', id).run();
   }
 }

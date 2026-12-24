@@ -1,8 +1,9 @@
 import { runTick } from './pipeline.js';
 import { authRoute } from './auth.js';
 import { scheduledWork } from './scheduler.js';
-import { gmailRoute, gmailState, runGmailTick, session } from './gmail.js';
+import { gmailRoute, gmailState, dispatchGmailJobs, consumeGmailJob, session } from './gmail.js';
 import { portfolioRoute } from './portfolio.js';
+import { dispatchPortfolioImports, consumePortfolioImport } from './portfolio.js';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
@@ -25,7 +26,19 @@ async function authorized(request, env) {
 }
 export default {
   async scheduled(controller, env) {
-    await scheduledWork(env);
+    await scheduledWork(env, controller.scheduledTime);
+    await dispatchGmailJobs(env);
+    await dispatchPortfolioImports(env);
+  },
+  async queue(batch, env) {
+    for (const message of batch.messages) {
+      try {
+        if (message.body?.kind === 'portfolio') await consumePortfolioImport(env, message.body.id);
+        else if (message.body?.kind === 'gmail') await consumeGmailJob(env, message.body.id);
+        message.ack();
+      }
+      catch { message.retry({ delaySeconds: 60 }); }
+    }
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);

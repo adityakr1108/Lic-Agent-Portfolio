@@ -15,6 +15,10 @@
     "database_id": "5d5b136d-7dab-4594-b531-83a344093bea",
     "migrations_dir": "migrations"
   }],
-  "triggers": { "crons": ["*/5 * * * *"] },
+  "queues": {
+    "producers": [{ "binding": "GMAIL_QUEUE", "queue": "lic-gmail-imports" }],
+    "consumers": [{ "queue": "lic-gmail-imports", "max_batch_size": 1, "max_batch_timeout": 1, "max_concurrency": 5, "max_retries": 3 }]
+  },
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
 }

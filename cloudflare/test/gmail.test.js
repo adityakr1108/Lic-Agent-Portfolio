@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints } from '../src/gmail.js';
+import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints, dispatchGmailJobs, consumeGmailJob } from '../src/gmail.js';
 import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports } from '../src/portfolio.js';
 import { pdfLines, tableRows } from '../src/report-tables.js';
 import { authRoute, appSession } from '../src/auth.js';
@@ -22,6 +22,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0007_automatic_portfolio.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0008_layout_diagnostics.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0009_retry_multiline_headers.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0010_parallel_imports.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -35,6 +36,32 @@ class D1 {
   }
   async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
 }
+
+test('queue dispatches opaque jobs in batches and imports each only once', async () => {
+  const db = new D1(), original = globalThis.fetch, messages = [];
+  const env = { DB: db, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret',
+    GOOGLE_REDIRECT_URI: 'https://app.example/auth/google/callback', GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    GMAIL_QUEUE: { async sendBatch(batch) { messages.push(...batch.map(m => m.body)); } } };
+  const email = 'one@example.com', now = Date.now();
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,?)').run(email, email, now);
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,?)').run(email, 'test', now);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher,access_cipher,access_expires) VALUES (?,?,?,?)')
+      .run(email, 'unused', await seal(env, 'access', 'access:' + email), now + 3600000);
+    db.db.prepare('INSERT INTO gmail_links VALUES (?,?)').run(email, email);
+    db.db.prepare('INSERT INTO gmail_jobs(email,message_id) VALUES (?,?)').run(email, 'msg1');
+    globalThis.fetch = async () => Response.json({ internalDate: String(now), payload: { headers: [
+      { name: 'From', value: 'automailer.sdc@licindia.com' }, { name: 'Subject', value: 'New LIC report' }
+    ], parts: [] } });
+    await dispatchGmailJobs(env);
+    assert.equal(messages.length, 1);
+    assert.deepEqual(Object.keys(messages[0]).sort(), ['id', 'kind']);
+    await consumeGmailJob(env, messages[0].id);
+    await consumeGmailJob(env, messages[0].id);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM gmail_reports').get().n, 1);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM gmail_jobs').get().n, 0);
+  } finally { globalThis.fetch = original; db.db.close(); }
+});
 
 test('PDF table headings map policy rows and automatic imports populate portfolios idempotently', async () => {
   const item = (str, x, y, width) => ({ str, transform: [1,0,0,1,x,y], width });

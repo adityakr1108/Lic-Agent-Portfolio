@@ -13,12 +13,13 @@ export async function scheduledWork(env, now = Date.now()) {
   const month = date.toISOString().slice(0, 7);
   const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   // Start once on the last UTC day. Continue small batches until the crawl finishes.
-  if (date.getUTCDate() === lastDay) {
+  const policyTick = Math.floor(now / 60000) % 5 === 0;
+  if (policyTick && date.getUTCDate() === lastDay) {
     await run(db, `UPDATE scheduler_state SET policy_month=?,policy_started=?,policy_active=1
       WHERE id=1 AND (policy_month IS NULL OR policy_month<>?) AND policy_active=0`, month, now, month);
   }
   let state = await one(db, 'SELECT * FROM scheduler_state WHERE id=1');
-  if (state.policy_active) {
+  if (policyTick && state.policy_active) {
     if (!state.policy_initialized) {
       await db.batch([
         db.prepare('UPDATE sources SET next_check_at=0'),

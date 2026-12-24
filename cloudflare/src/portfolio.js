@@ -170,17 +170,17 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
 }
 
 export function queuePortfolioImport(db, agent, messageId) {
-  return stmt(db, `INSERT INTO portfolio_imports(agent_id,message_id) VALUES (?,?)
-    ON CONFLICT(agent_id,message_id) DO UPDATE SET cursor=0,state='pending',lease_until=0`, agent, messageId);
+  return stmt(db, `INSERT INTO portfolio_imports(agent_id,message_id,dispatch_id) VALUES (?,?,lower(hex(randomblob(16))))
+    ON CONFLICT(agent_id,message_id) DO UPDATE SET cursor=0,state='pending',lease_until=0,dispatched_at=0`, agent, messageId);
 }
 
 // Process bounded batches so scheduled runs can resume after a Worker restart.
-export async function advancePortfolioImports(env, agent = null, limit = 5) {
+export async function advancePortfolioImports(env, agent = null, limit = 5, messageId = null) {
   const now = Date.now();
   const job = await one(env.DB, `UPDATE portfolio_imports SET lease_until=? WHERE (agent_id,message_id) IN (
     SELECT agent_id,message_id FROM portfolio_imports WHERE state='pending' AND lease_until<=?
-      AND (? IS NULL OR agent_id=?) ORDER BY message_id LIMIT 1)
-    RETURNING *`, now + 120000, now, agent, agent);
+      AND (? IS NULL OR agent_id=?) AND (? IS NULL OR message_id=?) ORDER BY message_id LIMIT 1)
+    RETURNING *`, now + 120000, now, agent, agent, messageId, messageId);
   if (!job) return;
   let complete = false;
   try {
@@ -229,6 +229,32 @@ export async function advancePortfolioImports(env, agent = null, limit = 5) {
     complete = true;
   } finally {
     await stmt(env.DB, 'UPDATE portfolio_imports SET lease_until=? WHERE agent_id=? AND message_id=?', complete ? 0 : Date.now() + 300000, job.agent_id, job.message_id).run();
+  }
+}
+
+export async function dispatchPortfolioImports(env) {
+  if (!env.GMAIL_QUEUE) return;
+  const now = Date.now();
+  const jobs = await all(env.DB, `SELECT dispatch_id FROM portfolio_imports WHERE state='pending'
+    AND dispatch_id IS NOT NULL AND lease_until<=? AND dispatched_at<? LIMIT 100`, now, now - 600000);
+  if (!jobs.length) return;
+  const ids = jobs.map(j => j.dispatch_id);
+  await stmt(env.DB, 'UPDATE portfolio_imports SET dispatched_at=? WHERE dispatch_id IN (SELECT value FROM json_each(?))', now, JSON.stringify(ids)).run();
+  try { await env.GMAIL_QUEUE.sendBatch(ids.map(id => ({ body: { kind: 'portfolio', id } }))); }
+  catch (error) {
+    await stmt(env.DB, 'UPDATE portfolio_imports SET dispatched_at=0 WHERE dispatch_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).run();
+    throw error;
+  }
+}
+
+export async function consumePortfolioImport(env, id) {
+  if (!/^[a-f0-9]{32}$/.test(id || '')) return;
+  const job = await one(env.DB, "SELECT agent_id,message_id FROM portfolio_imports WHERE dispatch_id=? AND state='pending'", id);
+  if (!job) return;
+  await advancePortfolioImports(env, job.agent_id, 5, job.message_id);
+  const pending = await one(env.DB, "SELECT state,lease_until FROM portfolio_imports WHERE dispatch_id=?", id);
+  if (pending?.state === 'pending' && pending.lease_until === 0) {
+    await env.GMAIL_QUEUE.send({ kind: 'portfolio', id });
   }
 }
 async function body(request) {
