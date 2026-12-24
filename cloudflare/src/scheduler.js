@@ -1,12 +1,15 @@
 import { runTick } from './pipeline.js';
 import { runGmailTick, advanceManualSync } from './gmail.js';
 import { SOURCES } from './source.js';
+import { advancePortfolioImports } from './portfolio.js';
 
 const DAY = 86400000;
 const one = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
 const run = (db, sql, ...args) => db.prepare(sql).bind(...args).run();
 export async function scheduledWork(env, now = Date.now()) {
   const db = env.DB, date = new Date(now);
+  try { await advancePortfolioImports(env, null, 5); }
+  catch { console.error('Portfolio import will be retried.'); }
   const month = date.toISOString().slice(0, 7);
   const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   // Start once on the last UTC day. Continue small batches until the crawl finishes.

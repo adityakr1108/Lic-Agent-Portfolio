@@ -22,7 +22,7 @@ const labels = [
 ];
 const labelPattern = new RegExp('\\b(' + labels.map(([key, pattern]) => '(?<' + key + '>' + pattern + ')').join('|') + ')\\s*[:=]\\s*', 'gi');
 
-// Only explicit labels produce drafts. Unlabelled tables remain available for manual review.
+// Explicit labels can also be imported automatically.
 export function labelledDrafts(raw, includeContact = false) {
   const source = String(raw || '').slice(0, 200000);
   const matches = [...source.matchAll(labelPattern)];
@@ -106,7 +106,7 @@ async function clientDetail(env, agent, id) {
   const policies = await Promise.all(rows.map(async p => ({ id: p.id, ...JSON.parse(await open(env, p.data_cipher, 'policy:' + agent + ':' + p.id)) })));
   return { id, ...profile, policies };
 }
-async function confirmDraft(env, agent, draft, input, contact) {
+async function confirmDraft(env, agent, draft, input, contact, automatic = false) {
   for (const k of ['commencementDate', 'maturityDate', 'dueDate']) {
     if (text(input?.[k]) && !dateValue(input[k])) return reply({ error: 'Use a valid date for ' + k + '.' }, 400);
   }
@@ -132,6 +132,10 @@ async function confirmDraft(env, agent, draft, input, contact) {
   const clientId = existingPolicy?.client_id || identified?.id || linked?.id || crypto.randomUUID();
   const oldClient = await one(env.DB, 'SELECT * FROM clients WHERE agent_id=? AND id=?', agent, clientId);
   const oldProfile = oldClient ? JSON.parse(await open(env, oldClient.profile_cipher, 'client:' + agent + ':' + clientId)) : {};
+  if (automatic && oldProfile.clientName && f.clientName &&
+      oldProfile.clientName.toLowerCase().replace(/\s+/g, ' ') !== f.clientName.toLowerCase().replace(/\s+/g, ' ')) {
+    return reply({ error: 'Policy owner name conflicts with the existing record.' }, 409);
+  }
   if (oldProfile.clientId && f.clientId && oldProfile.clientId.toLowerCase() !== f.clientId.toLowerCase()) {
     return reply({ error: 'The client ID conflicts with the existing policy owner.' }, 409);
   }
@@ -140,8 +144,11 @@ async function confirmDraft(env, agent, draft, input, contact) {
   const policyId = existingPolicy?.id || crypto.randomUUID();
   const oldPolicy = existingPolicy ? JSON.parse(await open(env, existingPolicy.data_cipher, 'policy:' + agent + ':' + policyId)) : {};
   const policy = { ...oldPolicy };
-  for (const k of ['policyNumber', 'planName', 'premiumAmount', 'frequency', 'commencementDate', 'maturityDate', 'dueDate', 'sumAssured', 'status']) if (f[k]) policy[k] = f[k];
-  policy.sourceMessageId = draft.message_id;
+  const older = automatic && oldPolicy.sourceReceivedAt && draft.received_at < oldPolicy.sourceReceivedAt;
+  for (const k of ['policyNumber', 'planName', 'premiumAmount', 'frequency', 'commencementDate', 'maturityDate', 'dueDate', 'sumAssured', 'status']) {
+    if (f[k] && (!older || !policy[k])) policy[k] = f[k];
+  }
+  if (!older) { policy.sourceMessageId = draft.message_id; if (automatic) policy.sourceReceivedAt = draft.received_at; }
   policy.confirmedAt = new Date().toISOString();
   const now = Date.now();
   const allPolicies = await all(env.DB, 'SELECT id,data_cipher FROM client_policies WHERE agent_id=? AND client_id=?', agent, clientId);
@@ -156,10 +163,70 @@ async function confirmDraft(env, agent, draft, input, contact) {
       ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher,due_date=excluded.due_date,updated_at=excluded.updated_at`,
       agent, policyId, clientId, policyHash, await seal(env, JSON.stringify(policy), 'policy:' + agent + ':' + policyId), policy.dueDate || null, now),
     ...await searchStatements(env.DB, key, agent, clientId, profile, numbers),
-    stmt(env.DB, "UPDATE portfolio_drafts SET state='accepted' WHERE agent_id=? AND id=? AND state='pending'", agent, draft.id)
   ];
+  if (!automatic) ops.push(stmt(env.DB, "UPDATE portfolio_drafts SET state='accepted' WHERE agent_id=? AND id=? AND state='pending'", agent, draft.id));
   await env.DB.batch(ops);
   return reply({ clientId, policyId });
+}
+
+export function queuePortfolioImport(db, agent, messageId) {
+  return stmt(db, `INSERT INTO portfolio_imports(agent_id,message_id) VALUES (?,?)
+    ON CONFLICT(agent_id,message_id) DO UPDATE SET cursor=0,state='pending',lease_until=0`, agent, messageId);
+}
+
+// Process bounded batches so scheduled runs can resume after a Worker restart.
+export async function advancePortfolioImports(env, agent = null, limit = 5) {
+  const now = Date.now();
+  const job = await one(env.DB, `UPDATE portfolio_imports SET lease_until=? WHERE (agent_id,message_id) IN (
+    SELECT agent_id,message_id FROM portfolio_imports WHERE state='pending' AND lease_until<=?
+      AND (? IS NULL OR agent_id=?) ORDER BY message_id LIMIT 1)
+    RETURNING *`, now + 120000, now, agent, agent);
+  if (!job) return;
+  let complete = false;
+  try {
+    const reportRow = await one(env.DB, 'SELECT report_cipher,received_at FROM gmail_reports WHERE email=? AND message_id=?', job.agent_id, job.message_id);
+    if (!reportRow) {
+      await stmt(env.DB, "UPDATE portfolio_imports SET state='missing' WHERE agent_id=? AND message_id=?", job.agent_id, job.message_id).run();
+      complete = true; return;
+    }
+    const report = JSON.parse(await open(env, reportRow.report_cipher, 'report:' + job.agent_id + ':' + job.message_id));
+    const settings = await one(env.DB, 'SELECT contact_enabled FROM agents WHERE id=?', job.agent_id);
+    const rows = [], seen = new Set();
+    for (const doc of [...(report.documents || []), { text: report.body || '' }]) {
+      const tablePolicies = new Set((doc.rows || []).map(r => r.policyNumber));
+      const labelled = labelledDrafts(doc.text, Boolean(settings?.contact_enabled)).filter(r => !tablePolicies.has(r.policyNumber));
+      for (const row of [...(doc.rows || []), ...labelled]) {
+        const key = JSON.stringify(row);
+        if (!seen.has(key)) { seen.add(key); rows.push(row); }
+      }
+    }
+    const end = Math.min(rows.length, job.cursor + limit);
+    for (let i = job.cursor; i < end; i++) {
+      const fields = { ...rows[i] };
+      if (!settings?.contact_enabled) { delete fields.email; delete fields.phone; }
+      const id = await indexHash(await indexKey(env), job.agent_id, 'entry:' + job.message_id + ':' + i);
+      let outcome = 'source-only';
+      if (!fields.clientName && fields.policyNumber) {
+        const hash = await indexHash(await indexKey(env), job.agent_id, 'policy:' + fields.policyNumber.toUpperCase());
+        const owner = await one(env.DB, `SELECT c.id,c.profile_cipher FROM clients c JOIN client_policies p
+          ON c.agent_id=p.agent_id AND c.id=p.client_id WHERE p.agent_id=? AND p.policy_hash=?`, job.agent_id, hash);
+        if (owner) fields.clientName = JSON.parse(await open(env, owner.profile_cipher, 'client:' + job.agent_id + ':' + owner.id)).clientName;
+      }
+      if (fields.clientName && /^\d{9,10}$/.test(fields.policyNumber || '')) {
+        const response = await confirmDraft(env, job.agent_id, { message_id: job.message_id, received_at: reportRow.received_at }, fields, Boolean(settings?.contact_enabled), true);
+        outcome = response.ok ? 'imported' : 'conflict';
+      }
+      await stmt(env.DB, `INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)
+        ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher`, job.agent_id, id, job.message_id, reportRow.received_at,
+        await seal(env, JSON.stringify({ fields, outcome }), 'entry:' + job.agent_id + ':' + id)).run();
+      await stmt(env.DB, 'UPDATE portfolio_imports SET cursor=? WHERE agent_id=? AND message_id=?', i + 1, job.agent_id, job.message_id).run();
+    }
+    if (end >= rows.length) await stmt(env.DB, 'UPDATE portfolio_imports SET state=? WHERE agent_id=? AND message_id=?',
+      rows.length ? 'done' : 'unrecognized', job.agent_id, job.message_id).run();
+    complete = true;
+  } finally {
+    await stmt(env.DB, 'UPDATE portfolio_imports SET lease_until=? WHERE agent_id=? AND message_id=?', complete ? 0 : Date.now() + 300000, job.agent_id, job.message_id).run();
+  }
 }
 async function body(request) {
   if (Number(request.headers.get('content-length') || 0) > 10000) throw new Error();
@@ -171,6 +238,14 @@ export async function portfolioRoute(request, env, agent) {
   const url = new URL(request.url), path = url.pathname;
   if (!agent || !await one(env.DB, 'SELECT id FROM agents WHERE id=?', agent)) return reply({ error: 'Sign in first.' }, 401);
   if (request.method === 'POST' && (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio')) return reply({ error: 'Invalid request origin.' }, 403);
+  if (path === '/api/portfolio/activity' && request.method === 'GET') {
+    const offset = Math.max(0, Math.min(100000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
+    const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
+      LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
+      WHERE e.agent_id=? ORDER BY e.received_at DESC,e.id LIMIT 51 OFFSET ?`, agent, offset);
+    return reply({ entries: await Promise.all(rows.slice(0, 50).map(async e => ({ id: e.id, messageId: e.message_id,
+      receivedAt: e.received_at, type: e.report_type, ...JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id)) }))), more: rows.length > 50 });
+  }
   if (path === '/api/portfolio/summary' && request.method === 'GET') {
     const today = new Date().toISOString().slice(0, 10);
     const end = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);

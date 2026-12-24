@@ -163,14 +163,14 @@ function paymentTable(rows, title, subtitle, viewAll = false) {
 function overview() {
   if (state.cloud && state.connected) {
     const s = portfolio.summary;
-    return heading('Portfolio overview', 'Your confirmed client and policy records.')
+    return heading('Portfolio overview', 'Client and policy records imported from LIC reports.')
       + '<div class="stats">'
-      + stat('Clients', s?.clients ?? '—', 'Confirmed records', 'users', 'purple')
-      + stat('Policies', s?.policies ?? '—', 'Confirmed records', 'wallet', 'teal')
+      + stat('Clients', s?.clients ?? '—', 'Imported records', 'users', 'purple')
+      + stat('Policies', s?.policies ?? '—', 'Imported records', 'wallet', 'teal')
       + stat('Upcoming due dates', s?.upcoming ?? '—', 'Next 30 days', 'clock', 'amber')
-      + stat('Needs review', s?.drafts ?? '—', 'Extracted drafts', 'shield', 'purple')
+      + stat('Upcoming', s?.upcoming ?? '—', 'Due within 30 days', 'shield', 'purple')
       + '</div>' + upcomingTable(s?.dueWithin30Days || [])
-      + '<div class="toolbar"><button class="secondary" data-page="review">Review extracted records</button><button class="secondary" data-page="reports">Browse LIC reports</button></div>';
+      + '<div class="toolbar"><button class="secondary" data-page="reports">Browse LIC reports</button></div>';
   }
   const rows = relevantRows();
   const total = sum(rows);
@@ -208,8 +208,10 @@ function filteredRows() {
 }
 function payments() {
   if (state.cloud && state.connected) {
-    return heading('Upcoming premiums', 'Confirmed policy due dates within the next 30 days.')
+    return heading('Upcoming premiums', 'Imported policy due dates within the next 30 days.')
       + upcomingTable(portfolio.summary?.dueWithin30Days || [])
+      + activityTable(portfolio.activity || [])
+      + '<div class="toolbar"><button class="secondary" data-action="activity-prev" ' + (portfolio.activityOffset ? '' : 'disabled') + '>Previous</button><button class="secondary" data-action="activity-next" ' + (portfolio.activityMore ? '' : 'disabled') + '>Next</button></div>'
       + '<div class="toolbar"><button class="secondary" data-page="reports">Browse source reports</button></div>';
   }
   const statuses = [...new Set(state.rows.map(r => r.status))];
@@ -219,13 +221,34 @@ function payments() {
       ${search ? `<button class="secondary" data-action="clear-search">Clear search</button>` : ''}</div>`
     + paymentTable(filteredRows(), 'Payment activity', search ? `Results for “${esc(search)}”` : 'All available payment records');
 }
+function activityTable(rows) {
+  return '<section class="panel"><div class="panel-head"><div><h2>Imported activity</h2><p>Source report rows, including commission and premium information.</p></div></div>'
+    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy</th><th>Report</th><th>Amount</th><th>Details</th></tr></thead><tbody>'
+      + rows.map(r => '<tr><td>' + esc(r.fields.clientName || '—') + '</td><td>' + esc(r.fields.policyNumber || '—') + '</td><td>' + esc(r.type || 'LIC report') + '</td><td>'
+        + esc(r.fields.commissionAmount || r.fields.paidAmount || r.fields.premiumAmount || '—') + '</td><td><button class="text-button" data-entry="' + esc(r.id) + '">Details</button></td></tr>').join('')
+      + '</tbody></table></div>' : '<div class="empty">No structured activity imported yet.</div>') + '</section>';
+}
+function openActivity(id) {
+  const entry = (portfolio.activity || []).find(r => r.id === id);
+  if (!entry) return;
+  lastFocus = document.activeElement;
+  const labels = { ...Object.fromEntries(portfolioFields), commissionAmount: 'Commission amount', paidAmount: 'Paid amount',
+    paymentDate: 'Payment date', planNumber: 'Plan number', email: 'Email', phone: 'Phone' };
+  const fields = Object.entries(entry.fields).filter(([k,v]) => k !== 'extra' && v)
+    .map(([k,v]) => [labels[k] || k, v]).concat(Object.entries(entry.fields.extra || {}));
+  document.querySelector('.drawer-head > span').textContent = 'IMPORTED ACTIVITY';
+  document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(entry.type || 'LIC report') + '</h2>'
+    + '<dl class="detail-list">' + fields.map(([k,v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl>'
+    + '<button class="secondary" data-report="' + esc(entry.messageId) + '">Open source report</button>';
+  overlay.hidden = false; document.querySelector('#close-drawer').focus();
+}
 function customers() {
   if (state.cloud && state.connected) {
     return heading('Clients', 'Search by client name, client ID or policy number.')
-      + '<section class="panel"><div class="panel-head"><div><h2>Client portfolios</h2><p>Confirmed records</p></div></div>'
+      + '<section class="panel"><div class="panel-head"><div><h2>Client portfolios</h2><p>Automatically imported records</p></div></div>'
       + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Client ID</th><th>Policies</th><th></th></tr></thead><tbody>'
         + portfolio.clients.map(c => '<tr tabindex="0" role="button" data-client="' + esc(c.id) + '"><td>' + esc(c.clientName) + '</td><td>' + esc(c.clientId || '—') + '</td><td>' + c.policies.length + '</td><td>Open</td></tr>').join('')
-        + '</tbody></table></div>' : '<div class="empty">No confirmed clients found. Review imported records first.</div>') + '</section>'
+        + '</tbody></table></div>' : '<div class="empty">No client names and policy numbers have been matched yet. Check the source reports and sync status.</div>') + '</section>'
       + '<div class="toolbar"><button class="secondary" data-action="clients-prev" ' + (portfolio.offset ? '' : 'disabled') + '>Previous</button>'
       + '<button class="secondary" data-action="clients-next" ' + (portfolio.more ? '' : 'disabled') + '>Next</button></div>';
   }
@@ -252,6 +275,8 @@ function gmailPage() {
       ? '<p>Connected as <strong>' + esc(state.account) + '</strong></p>'
         + '<p>Last sync: ' + (cloudGmail?.lastSync ? esc(new Date(cloudGmail.lastSync).toLocaleString()) : 'Waiting for first sync') + ' · ' + (cloudGmail?.pending || 0) + ' queued messages</p>'
         + '<p>' + (cloudGmail?.imported || 0) + ' imported reports' + (cloudGmail?.scanning ? ' · Scanning older messages' : '') + '</p>'
+        + (cloudGmail?.portfolioPending ? '<p>Processing ' + cloudGmail.portfolioPending + ' reports into the portfolio.</p>' : '')
+        + (cloudGmail?.unrecognized ? '<p class="catalog-warning">' + cloudGmail.unrecognized + ' reports have no recognized table rows. Open the source reports to inspect their text.</p>' : '')
         + (cloudGmail?.error ? '<p class="catalog-warning">' + esc(cloudGmail.error) + '</p>' : '')
         + '<p>Gmail sync also runs automatically every 3 days.</p>'
         + '<div class="toolbar"><button class="primary" data-action="cloud-sync" ' + (busy || cloudGmail?.syncing ? 'disabled' : '') + '>' + icon('refresh') + (cloudGmail?.syncing ? 'Syncing Gmail…' : 'Sync Gmail') + '</button><button class="secondary" data-page="reports">View reports</button><button class="secondary" data-action="cloud-disconnect">Disconnect and delete imported data</button></div>'
@@ -294,7 +319,7 @@ function privacySettings() {
   return '<form id="privacy-settings"><h3>Privacy settings</h3>'
     + '<p><label><input type="checkbox" name="contact" ' + (s.contactEnabled ? 'checked' : '') + '> Include explicitly labelled contact details in future drafts</label></p>'
     + '<p><label><input type="checkbox" name="ocr" ' + (s.ocrEnabled ? 'checked' : '') + ' ' + (s.ocrAvailable ? '' : 'disabled') + '> Allow scanned PDFs to be sent to the configured private OCR service</label></p>'
-    + '<p>OCR is optional. ' + (s.ocrAvailable ? 'Only enable it if you approve this service for customer data.' : 'The administrator must configure the private OCR service first.') + '</p>'
+    + '<p>OCR is optional for scanned PDFs. ' + (s.ocrAvailable ? 'Only enable it if you approve this service for customer data.' : 'The private OCR service is not configured.') + '</p>'
     + '<button class="secondary" type="submit">Save privacy settings</button></form>';
 }
 function syncHistory() {
@@ -313,6 +338,11 @@ async function loadPortfolio(offset = 0) {
   try {
     let update = {};
     if (['overview', 'payments'].includes(activePage)) update.summary = await api('/api/portfolio/summary');
+    if (activePage === 'payments') {
+      const activityOffset = portfolio.activityOffset || 0;
+      const result = await api('/api/portfolio/activity?offset=' + activityOffset);
+      Object.assign(update, { activity: result.entries, activityMore: result.more, activityOffset });
+    }
     if (activePage === 'customers') {
       const result = await api('/api/portfolio/clients?offset=' + offset + '&q=' + encodeURIComponent(search.trim()));
       update = { clients: result.clients, more: result.more, offset };
@@ -398,7 +428,10 @@ async function loadCloudReports(offset = 0) {
     cloudGmail = status;
     cloudReports = { ...result, offset, loaded: true };
     clearTimeout(cloudSyncTimer);
-    if (status.syncing) cloudSyncTimer = setTimeout(() => loadCloudReports(cloudReports.offset), 15000);
+    if (status.syncing || status.portfolioPending) cloudSyncTimer = setTimeout(() => {
+      loadCloudReports(cloudReports.offset);
+      if (['overview', 'payments', 'customers'].includes(page)) loadPortfolio(portfolio.offset || 0);
+    }, 15000);
     if (['reports', 'gmail', 'overview', 'payments', 'customers'].includes(page)) render();
   } catch (error) { toast(error.message); }
 }
@@ -435,7 +468,6 @@ async function openReport(id) {
         + '<pre class="report-text">' + esc(d.text || 'No text extracted') + '</pre></details>').join('')
       + (r.body ? '<details class="history-item"><summary>Email text</summary><pre class="report-text">' + esc(r.body) + '</pre></details>' : '')
       + '<a class="drawer-link" href="https://mail.google.com/mail/?authuser=' + encodeURIComponent(state.account) + '#all/' + encodeURIComponent(id) + '" target="_blank" rel="noopener noreferrer">Open original in Gmail</a>'
-      + '<button class="secondary" data-action="create-draft" data-id="' + esc(id) + '">Enter a portfolio record from this report</button>'
       + (r.reviewed ? '' : '<button class="primary" data-action="report-review" data-id="' + esc(id) + '">Mark reviewed</button>');
     overlay.hidden = false;
     document.querySelector('#close-drawer').focus();
@@ -557,7 +589,7 @@ function render() {
   const titles = { overview: 'Overview', payments: 'Payments', customers: 'Customers', reports: 'LIC reports', review: 'Review records', gmail: 'Gmail connection', schemes: 'Policy schemes' };
   document.querySelector('#crumb').textContent = titles[page];
   document.querySelector('#reports-nav').hidden = !(state.cloud && state.connected);
-  document.querySelector('#review-nav').hidden = !(state.cloud && state.connected);
+  document.querySelector('#review-nav').hidden = true;
   document.querySelector('#logout-button').hidden = !(state.cloud && state.signedIn);
   document.querySelectorAll('.nav-item').forEach(b => {
     b.classList.toggle('active', b.dataset.page === page);
@@ -611,6 +643,8 @@ async function cloudSync() {
 document.addEventListener('click', async e => {
   const nav = e.target.closest('[data-page]');
   if (nav) { navigate(nav.dataset.page); return; }
+  const entry = e.target.closest('[data-entry]');
+  if (entry) { openActivity(entry.dataset.entry); return; }
   const scheme = e.target.closest('[data-scheme]');
   if (scheme) { openScheme(scheme.dataset.scheme); return; }
   const report = e.target.closest('[data-report]');
@@ -671,6 +705,10 @@ document.addEventListener('click', async e => {
   }
   if (action === 'clients-prev' || action === 'clients-next') {
     await loadPortfolio(Math.max(0, portfolio.offset + (action === 'clients-next' ? 50 : -50)));
+  }
+  if (action === 'activity-prev' || action === 'activity-next') {
+    portfolio.activityOffset = Math.max(0, (portfolio.activityOffset || 0) + (action === 'activity-next' ? 50 : -50));
+    await loadPortfolio();
   }
   if (action === 'clear-search') { search = ''; searchInput.value = ''; render(); }
   if (action === 'sync-schemes') {

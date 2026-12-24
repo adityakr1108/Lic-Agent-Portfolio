@@ -1,7 +1,8 @@
 import { getDocumentProxy } from 'unpdf';
 import { load } from 'cheerio/slim';
 import { seal, open } from './vault.js';
-import { draftStatements } from './portfolio.js';
+import { queuePortfolioImport, advancePortfolioImports } from './portfolio.js';
+import { pdfLines, tableRows } from './report-tables.js';
 import { appSession } from './auth.js';
 
 export const LIC_SENDER = 'automailer.sdc@licindia.com';
@@ -97,11 +98,12 @@ export function reportHints(text) {
   const lines = String(text).split(/\r?\n/).filter(line => /\b\d{9,10}\b/.test(line)).map(line => line.slice(0, 500)).slice(0, 300);
   return { policies, amounts: [...new Set(amounts)], lines };
 }
-async function pdfText(pdf) {
-  const pages = [];
+async function pdfText(pdf, includeContact) {
+  const pages = [], rows = [];
   for (let n = 1; n <= Math.min(pdf.numPages, 30); n++) {
     const page = await pdf.getPage(n);
     const content = await page.getTextContent();
+    rows.push(...tableRows(pdfLines(content), includeContact));
     const lines = [];
     for (const item of content.items) {
       if (!item.str?.trim() || !item.transform) continue;
@@ -114,7 +116,7 @@ async function pdfText(pdf) {
       l.items.sort((a, b) => a.x - b.x).map(i => i.text).join(' ')).join('\n'));
     if (pages.join('\n').length > 100000) break;
   }
-  return pages.join('\n').slice(0, 100000);
+  return { text: pages.join('\n').slice(0, 100000), rows: rows.slice(0, 3000) };
 }
 function header(payload, name) {
   const values = (payload?.headers || []).filter(h => h.name.toLowerCase() === name.toLowerCase());
@@ -167,14 +169,16 @@ async function extractReport(access, id, env, agent, settings) {
           await one(env.DB, 'SELECT text_cipher FROM portfolio_attachments WHERE agent_id=? AND content_hash=?', agent, doc.hash);
         if (cached) {
           const saved = cached.text_cipher ? JSON.parse(await open(env, cached.text_cipher, 'attachment:' + agent + ':' + doc.hash)) : cached;
-          doc.text = saved.text; doc.warning = saved.warning || null;
-          documents.push(doc);
-          continue;
+          if (Array.isArray(saved.rows)) {
+            doc.text = saved.text; doc.rows = saved.rows; doc.warning = saved.warning || null;
+            documents.push(doc);
+            continue;
+          }
         }
         let pdf;
         try {
           pdf = await getDocumentProxy(bytes);
-          doc.text = await pdfText(pdf);
+          Object.assign(doc, await pdfText(pdf, Boolean(settings.contact_enabled)));
           if (!doc.text.trim()) doc.warning = 'No selectable text. Review the original PDF.';
           else if (pdf.numPages > 30) doc.warning = 'Only the first 30 pages were extracted.';
         } catch { doc.warning = 'PDF could not be extracted. Review the original in Gmail.'; }
@@ -271,9 +275,12 @@ export async function gmailRoute(request, env, ctx) {
     const account = await one(env.DB, 'SELECT last_sync_at,last_error,scan_started,manual_requested_at,lease_until FROM gmail_accounts WHERE email=?', email);
     const count = await one(env.DB, 'SELECT COUNT(*) AS n FROM gmail_jobs WHERE email=?', email);
     const imported = await one(env.DB, 'SELECT COUNT(*) AS n FROM gmail_reports WHERE email=?', email);
+    const imports = await one(env.DB, `SELECT COUNT(CASE WHEN state='pending' THEN 1 END) AS pending,
+      COUNT(CASE WHEN state='unrecognized' THEN 1 END) AS unrecognized FROM portfolio_imports WHERE agent_id=?`, email);
     return reply({ account: email, lastSync: account?.last_sync_at, error: account?.last_error, pending: count?.n || 0,
       scanning: Boolean(account?.scan_started), syncing: Boolean(account?.manual_requested_at),
-      running: (account?.lease_until || 0) > Date.now(), imported: imported?.n || 0 });
+      running: (account?.lease_until || 0) > Date.now(), imported: imported?.n || 0, portfolioPending: imports?.pending || 0,
+      unrecognized: imports?.unrecognized || 0 });
   }
   if (path === '/api/gmail/sync' && request.method === 'POST') {
     const now = Date.now();
@@ -463,14 +470,19 @@ export async function runGmailTick(env, now = Date.now(), target = null) {
         }
         if (report) {
           for (const doc of report.documents.filter(d => d.hash && d.text)) {
-            changes.push(statement(env.DB, 'INSERT OR IGNORE INTO portfolio_attachments(agent_id,content_hash,text_cipher) VALUES (?,?,?)',
-              email, doc.hash, await seal(env, JSON.stringify({ text: doc.text, warning: doc.warning }), 'attachment:' + email + ':' + doc.hash)));
+            changes.push(statement(env.DB, `INSERT INTO portfolio_attachments(agent_id,content_hash,text_cipher) VALUES (?,?,?)
+              ON CONFLICT(agent_id,content_hash) DO UPDATE SET text_cipher=excluded.text_cipher`,
+              email, doc.hash, await seal(env, JSON.stringify({ text: doc.text, rows: doc.rows || [], warning: doc.warning }), 'attachment:' + email + ':' + doc.hash)));
           }
-          changes.push(...await draftStatements(env, email, job.message_id, report, Boolean(settings.contact_enabled)));
+          changes.push(queuePortfolioImport(env.DB, email, job.message_id));
         }
         changes.push(statement(env.DB, 'DELETE FROM gmail_jobs WHERE email=? AND message_id=?', email, job.message_id));
         changes.push(statement(env.DB, 'DELETE FROM processing_errors WHERE agent_id=? AND message_id=?', email, job.message_id));
         await env.DB.batch(changes);
+        if (report) {
+          try { await advancePortfolioImports(env, email, 3); }
+          catch { console.error('Portfolio import will be retried.'); }
+        }
         if (report) imported++;
       } catch (e) {
         if (e.status === 404) await statement(env.DB, 'DELETE FROM gmail_jobs WHERE email=? AND message_id=?', email, job.message_id).run();

@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints } from '../src/gmail.js';
-import { labelledDrafts, draftStatements, portfolioRoute } from '../src/portfolio.js';
+import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports } from '../src/portfolio.js';
+import { pdfLines, tableRows } from '../src/report-tables.js';
 import { authRoute, appSession } from '../src/auth.js';
 import { scheduledWork } from '../src/scheduler.js';
 import { seal } from '../src/vault.js';
@@ -18,6 +19,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0004_schedule.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0005_accounts.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0006_manual_sync.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0007_automatic_portfolio.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -31,6 +33,35 @@ class D1 {
   }
   async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
 }
+
+test('PDF table headings map policy rows and automatic imports populate portfolios idempotently', async () => {
+  const item = (str, x, y, width) => ({ str, transform: [1,0,0,1,x,y], width });
+  const lines = pdfLines({ items: [item('Policy No', 10, 100, 40), item('Client Name', 100, 100, 55),
+    item('Premium Due Date', 220, 100, 80), item('Premium Amount', 340, 100, 70),
+    item('123456789', 10, 80, 45), item('Sample Person', 100, 80, 65),
+    item('27/12/2026', 225, 80, 55), item('12000', 350, 80, 30)] });
+  const rows = tableRows(lines);
+  assert.equal(rows[0].clientName, 'Sample Person');
+  assert.equal(rows[0].dueDate, '27/12/2026');
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com', msg = 'msg1';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    const cipher = await seal(env, JSON.stringify({ documents: [{ rows, text: '' }] }), 'report:' + agent + ':' + msg);
+    db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)')
+      .run(agent, msg, 'Premium due list', Date.now(), cipher, 'test');
+    await queuePortfolioImport(db, agent, msg).run();
+    await advancePortfolioImports(env);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM clients').get().n, 1);
+    assert.equal(db.db.prepare('SELECT due_date FROM client_policies').get().due_date, '2026-12-27');
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM portfolio_drafts').get().n, 0);
+    await queuePortfolioImport(db, agent, msg).run();
+    await advancePortfolioImports(env);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM client_policies').get().n, 1);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM portfolio_entries').get().n, 1);
+  } finally { db.db.close(); }
+});
 
 test('manual Gmail sync runs between scheduled cycles and requires an authenticated same-origin request', async () => {
   const db = new D1(), original = globalThis.fetch;
