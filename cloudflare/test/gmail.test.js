@@ -23,6 +23,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0008_layout_diagnostics.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0009_retry_multiline_headers.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0010_parallel_imports.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0011_lic_report_layouts.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -92,8 +93,26 @@ test('PDF table headings map policy rows and automatic imports populate portfoli
     await queuePortfolioImport(db, agent, msg).run();
     await advancePortfolioImports(env);
     assert.equal(db.db.prepare('SELECT COUNT(*) n FROM client_policies').get().n, 1);
-    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM portfolio_entries').get().n, 1);
+    assert.equal(db.db.prepare(`SELECT COUNT(*) n FROM portfolio_entries e JOIN portfolio_imports p
+      ON p.agent_id=e.agent_id AND p.message_id=e.message_id AND p.active_generation=e.generation`).get().n, 1);
+    assert.equal(db.db.prepare('SELECT COUNT(*) n FROM portfolio_entries').get().n, 2);
   } finally { db.db.close(); }
+});
+
+test('LIC commission and premium due layouts retain their distinct fields', () => {
+  const lines = (...values) => values.map(text => [{ x: 0, end: 500, text }]);
+  const bill = tableRows(lines('Sl.No Description Premium Commission', '1 First Premium and Commission 12,000.00 300.00',
+    'Description Payment Recovery', '1 Income Tax 0 179.00',
+    'S.No PH Name PolicyNo Pln/Tm DueDt Risk Date CBO Adj.Date Premium Commn.',
+    '1 SAMPLE PERSON 123456789 165-17 15/11/2025 15/02/2011 521 21/11/2025 1316.00 65.80'));
+  assert.equal(bill.find(r => r.recordType === 'commission-detail').commissionAmount, '65.80');
+  assert.equal(bill.find(r => r.recordType === 'commission-detail').reportDueDate, '15/11/2025');
+  assert.equal(bill.filter(r => r.recordType === 'commission-summary').length, 2);
+  const due = tableRows(lines('S.No PolicyNo Name of Assured D.O.C Pln/Tm Mod FUP Flg InstPrem Due GST TotPrem EstCom',
+    '1 123456789 SAMPLE PERSON 28/02/2019 836/16 Qly 05/2025 ST 4455.00 3 301.00 13666 668.25'));
+  assert.equal(due[0].dueMonth, '05/2025');
+  assert.equal(due[0].dueCount, '3');
+  assert.equal(due[0].estimatedCommission, '668.25');
 });
 
 test('manual Gmail sync runs between scheduled cycles and requires an authenticated same-origin request', async () => {

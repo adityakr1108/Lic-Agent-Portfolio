@@ -224,8 +224,8 @@ function payments() {
 function activityTable(rows) {
   return '<section class="panel"><div class="panel-head"><div><h2>Imported activity</h2><p>Source report rows, including commission and premium information.</p></div></div>'
     + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy</th><th>Report</th><th>Amount</th><th>Details</th></tr></thead><tbody>'
-      + rows.map(r => '<tr><td>' + esc(r.fields.clientName || '—') + '</td><td>' + esc(r.fields.policyNumber || '—') + '</td><td>' + esc(r.type || 'LIC report') + '</td><td>'
-        + esc(r.fields.commissionAmount || r.fields.paidAmount || r.fields.premiumAmount || '—') + '</td><td><button class="text-button" data-entry="' + esc(r.id) + '">Details</button></td></tr>').join('')
+      + rows.map(r => '<tr><td>' + esc(r.fields.clientName || r.fields.description || '—') + '</td><td>' + esc(r.fields.policyNumber || '—') + '</td><td>' + esc(r.type || 'LIC report') + '</td><td>'
+        + esc(r.fields.commissionAmount || r.fields.estimatedCommission || r.fields.paidAmount || r.fields.premiumAmount || r.fields.paymentAmount || '—') + '</td><td><button class="text-button" data-entry="' + esc(r.id) + '">Details</button></td></tr>').join('')
       + '</tbody></table></div>' : '<div class="empty">No structured activity imported yet.</div>') + '</section>';
 }
 function openActivity(id) {
@@ -233,7 +233,7 @@ function openActivity(id) {
   if (!entry) return;
   lastFocus = document.activeElement;
   const labels = { ...Object.fromEntries(portfolioFields), commissionAmount: 'Commission amount', paidAmount: 'Paid amount',
-    paymentDate: 'Payment date', planNumber: 'Plan number', email: 'Email', phone: 'Phone' };
+    paymentDate: 'Payment date', planNumber: 'Plan number', email: 'Email', phone: 'Phone', description: 'Description', riskDate: 'Risk date', branchCode: 'CBO', adjustmentDate: 'Adjustment date', reportDueDate: 'Report due date', dueCount: 'Installments due', flag: 'Flag', taxAmount: 'GST', totalPremium: 'Total premium', estimatedCommission: 'Estimated commission', paymentAmount: 'Payment', recoveryAmount: 'Recovery', serialNumber: 'Serial number', recordType: 'Record type' };
   const fields = Object.entries(entry.fields).filter(([k,v]) => k !== 'extra' && v)
     .map(([k,v]) => [labels[k] || k, v]).concat(Object.entries(entry.fields.extra || {}));
   document.querySelector('.drawer-head > span').textContent = 'IMPORTED ACTIVITY';
@@ -304,14 +304,15 @@ const portfolioFields = [
   ['clientName', 'Client name'], ['clientId', 'Client ID'], ['policyNumber', 'Policy number'],
   ['planName', 'Policy or plan name'], ['premiumAmount', 'Premium amount (INR)'], ['frequency', 'Payment frequency'],
   ['commencementDate', 'Commencement date'], ['maturityDate', 'Maturity date'], ['dueDate', 'Premium due date'],
+  ['dueMonth', 'Premium due month'], ['planTerm', 'Plan / term'],
   ['sumAssured', 'Sum assured (INR)'], ['status', 'Policy status']
 ];
 function upcomingTable(rows) {
-  return '<section class="panel"><div class="panel-head"><div><h2>Upcoming premiums</h2><p>Confirmed due dates in the next 30 days, up to 50 records</p></div></div>'
+  return '<section class="panel"><div class="panel-head"><div><h2>Upcoming premiums</h2><p>Due in the next 30 days or in the current due month, up to 50 records</p></div></div>'
     + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Policy</th><th>Due date</th><th>Premium</th><th>Status</th></tr></thead><tbody>'
-      + rows.map(p => '<tr tabindex="0" role="button" data-client="' + esc(p.clientId) + '"><td>' + esc(p.policyNumber) + '</td><td>' + esc(p.dueDate) + '</td><td>'
+      + rows.map(p => '<tr tabindex="0" role="button" data-client="' + esc(p.clientId) + '"><td>' + esc(p.policyNumber) + '</td><td>' + esc(p.dueDate || (p.dueMonth ? p.dueMonth + ' (month)' : '—')) + '</td><td>'
         + (p.premiumAmount ? money(p.premiumAmount) : '—') + '</td><td>' + esc(p.status || 'Not recorded') + '</td></tr>').join('')
-      + '</tbody></table></div>' : '<div class="empty">No confirmed due dates in this period.</div>') + '</section>';
+      + '</tbody></table></div>' : '<div class="empty">No recorded due dates or due months in this period.</div>') + '</section>';
 }
 function privacySettings() {
   const s = portfolio.settings;

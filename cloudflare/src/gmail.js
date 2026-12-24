@@ -99,12 +99,12 @@ export function reportHints(text) {
   return { policies, amounts: [...new Set(amounts)], lines };
 }
 async function pdfText(pdf, includeContact) {
-  const pages = [], rows = [], layouts = [];
+  const pages = [], allTableLines = [], layouts = [];
   for (let n = 1; n <= Math.min(pdf.numPages, 30); n++) {
     const page = await pdf.getPage(n);
     const content = await page.getTextContent();
     const tableLines = pdfLines(content);
-    rows.push(...tableRows(tableLines, includeContact));
+    allTableLines.push(...tableLines);
     if (layouts.length < 3) layouts.push(layoutSummary(tableLines));
     const lines = [];
     for (const item of content.items) {
@@ -118,7 +118,7 @@ async function pdfText(pdf, includeContact) {
       l.items.sort((a, b) => a.x - b.x).map(i => i.text).join(' ')).join('\n'));
     if (pages.join('\n').length > 100000) break;
   }
-  return { text: pages.join('\n').slice(0, 100000), rows: rows.slice(0, 3000), layouts };
+  return { text: pages.join('\n').slice(0, 100000), rows: tableRows(allTableLines, includeContact), layouts };
 }
 function header(payload, name) {
   const values = (payload?.headers || []).filter(h => h.name.toLowerCase() === name.toLowerCase());
@@ -171,7 +171,7 @@ async function extractReport(access, id, env, agent, settings) {
           await one(env.DB, 'SELECT text_cipher FROM portfolio_attachments WHERE agent_id=? AND content_hash=?', agent, doc.hash);
         if (cached) {
           const saved = cached.text_cipher ? JSON.parse(await open(env, cached.text_cipher, 'attachment:' + agent + ':' + doc.hash)) : cached;
-          if (saved.layoutVersion === 2 && Array.isArray(saved.rows) && Array.isArray(saved.layouts)) {
+          if (saved.layoutVersion === 3 && Array.isArray(saved.rows) && Array.isArray(saved.layouts)) {
             doc.text = saved.text; doc.rows = saved.rows; doc.layouts = saved.layouts; doc.warning = saved.warning || null;
             documents.push(doc);
             continue;
@@ -480,12 +480,15 @@ async function processGmailJob(env, email, job, access, now) {
         if (!settings) throw new Error('Agent unavailable.');
         const report = await extractReport(access, job.message_id, env, email, settings);
         const changes = [];
+        if (report && job.reprocess) changes.push(statement(env.DB, `INSERT INTO gmail_report_revisions
+          (email,message_id,revision_id,saved_at,report_cipher,summary_cipher)
+          SELECT email,message_id,?,?,report_cipher,summary_cipher FROM gmail_reports WHERE email=? AND message_id=?`,
+          crypto.randomUUID(), now, email, job.message_id));
         if (report) changes.push(statement(env.DB, `INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher)
           VALUES (?,?,?,?,?,?) ON CONFLICT(email,message_id) DO UPDATE SET
           report_type=excluded.report_type,report_cipher=excluded.report_cipher,summary_cipher=excluded.summary_cipher`, email, job.message_id, report.type, report.receivedAt,
           await seal(env, JSON.stringify(report), 'report:' + email + ':' + job.message_id),
           await seal(env, JSON.stringify({ subject: report.subject, policies: report.hints.policies }), 'summary:' + email + ':' + job.message_id)));
-        if (report && job.reprocess) changes.push(statement(env.DB, 'DELETE FROM gmail_report_policies WHERE email=? AND message_id=?', email, job.message_id));
         if (report?.hints.policies.length) {
           const searchKey = await policyKey(env);
           const hashes = await Promise.all(report.hints.policies.map(p => policyHash(searchKey, email, p)));
@@ -496,7 +499,7 @@ async function processGmailJob(env, email, job, access, now) {
           for (const doc of report.documents.filter(d => d.hash && d.text)) {
             changes.push(statement(env.DB, `INSERT INTO portfolio_attachments(agent_id,content_hash,text_cipher) VALUES (?,?,?)
               ON CONFLICT(agent_id,content_hash) DO UPDATE SET text_cipher=excluded.text_cipher`,
-              email, doc.hash, await seal(env, JSON.stringify({ text: doc.text, rows: doc.rows || [], layouts: doc.layouts || [], layoutVersion: 2, warning: doc.warning }), 'attachment:' + email + ':' + doc.hash)));
+              email, doc.hash, await seal(env, JSON.stringify({ text: doc.text, rows: doc.rows || [], layouts: doc.layouts || [], layoutVersion: 3, warning: doc.warning }), 'attachment:' + email + ':' + doc.hash)));
           }
           changes.push(queuePortfolioImport(env.DB, email, job.message_id));
         }

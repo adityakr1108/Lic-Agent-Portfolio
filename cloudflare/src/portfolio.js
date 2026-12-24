@@ -57,12 +57,20 @@ function amount(value) {
   const s = text(value, 40).replace(/^(?:₹|Rs\.?|INR)\s*/i, '').replaceAll(',', '');
   return /^\d{1,12}(?:\.\d{1,2})?$/.test(s) ? s : '';
 }
+function monthValue(value) {
+  const s = text(value, 20);
+  if (/^\d{4}-(?:0[1-9]|1[0-2])$/.test(s)) return s;
+  const m = s.match(/^(0?[1-9]|1[0-2])\/(\d{4})$/);
+  return m ? m[2] + '-' + m[1].padStart(2, '0') : '';
+}
 function cleanFields(input, contact) {
   const f = {};
   for (const k of ['clientId', 'clientName', 'policyNumber', 'planName', 'frequency', 'status']) f[k] = text(input?.[k], 100);
   f.policyNumber = f.policyNumber.toUpperCase();
   for (const k of ['commencementDate', 'maturityDate', 'dueDate']) f[k] = dateValue(input?.[k]);
   for (const k of ['premiumAmount', 'sumAssured']) f[k] = amount(input?.[k]);
+  f.dueMonth = monthValue(input?.dueMonth);
+  for (const k of ['planTerm', 'frequency', 'flag']) if (text(input?.[k])) f[k] = text(input[k], 100);
   if (contact) for (const k of ['email', 'phone']) f[k] = text(input?.[k], 100);
   return f;
 }
@@ -145,7 +153,7 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
   const oldPolicy = existingPolicy ? JSON.parse(await open(env, existingPolicy.data_cipher, 'policy:' + agent + ':' + policyId)) : {};
   const policy = { ...oldPolicy };
   const older = automatic && oldPolicy.sourceReceivedAt && draft.received_at < oldPolicy.sourceReceivedAt;
-  for (const k of ['policyNumber', 'planName', 'premiumAmount', 'frequency', 'commencementDate', 'maturityDate', 'dueDate', 'sumAssured', 'status']) {
+  for (const k of ['policyNumber', 'planName', 'planTerm', 'premiumAmount', 'frequency', 'commencementDate', 'maturityDate', 'dueDate', 'dueMonth', 'flag', 'sumAssured', 'status']) {
     if (f[k] && (!older || !policy[k])) policy[k] = f[k];
   }
   if (!older) { policy.sourceMessageId = draft.message_id; if (automatic) policy.sourceReceivedAt = draft.received_at; }
@@ -159,9 +167,9 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
     stmt(env.DB, `INSERT INTO clients(agent_id,id,identity_hash,profile_cipher,updated_at) VALUES (?,?,?,?,?)
       ON CONFLICT(agent_id,id) DO UPDATE SET identity_hash=excluded.identity_hash,profile_cipher=excluded.profile_cipher,updated_at=excluded.updated_at`,
       agent, clientId, f.clientId ? identity : oldClient?.identity_hash || identity, await seal(env, JSON.stringify(profile), 'client:' + agent + ':' + clientId), now),
-    stmt(env.DB, `INSERT INTO client_policies(agent_id,id,client_id,policy_hash,data_cipher,due_date,updated_at) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher,due_date=excluded.due_date,updated_at=excluded.updated_at`,
-      agent, policyId, clientId, policyHash, await seal(env, JSON.stringify(policy), 'policy:' + agent + ':' + policyId), policy.dueDate || null, now),
+    stmt(env.DB, `INSERT INTO client_policies(agent_id,id,client_id,policy_hash,data_cipher,due_date,due_month,updated_at) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher,due_date=excluded.due_date,due_month=excluded.due_month,updated_at=excluded.updated_at`,
+      agent, policyId, clientId, policyHash, await seal(env, JSON.stringify(policy), 'policy:' + agent + ':' + policyId), policy.dueDate || null, policy.dueMonth || null, now),
     ...await searchStatements(env.DB, key, agent, clientId, profile, numbers),
   ];
   if (!automatic) ops.push(stmt(env.DB, "UPDATE portfolio_drafts SET state='accepted' WHERE agent_id=? AND id=? AND state='pending'", agent, draft.id));
@@ -171,7 +179,7 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
 
 export function queuePortfolioImport(db, agent, messageId) {
   return stmt(db, `INSERT INTO portfolio_imports(agent_id,message_id,dispatch_id) VALUES (?,?,lower(hex(randomblob(16))))
-    ON CONFLICT(agent_id,message_id) DO UPDATE SET cursor=0,state='pending',lease_until=0,dispatched_at=0`, agent, messageId);
+    ON CONFLICT(agent_id,message_id) DO UPDATE SET cursor=0,state='pending',lease_until=0,dispatched_at=0,generation=portfolio_imports.generation+1`, agent, messageId);
 }
 
 // Process bounded batches so scheduled runs can resume after a Worker restart.
@@ -207,7 +215,7 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
     for (let i = job.cursor; i < end; i++) {
       const fields = { ...rows[i] };
       if (!settings?.contact_enabled) { delete fields.email; delete fields.phone; }
-      const id = await indexHash(await indexKey(env), job.agent_id, 'entry:' + job.message_id + ':' + i);
+      const id = await indexHash(await indexKey(env), job.agent_id, 'entry:' + job.message_id + ':' + job.generation + ':' + i);
       let outcome = 'source-only';
       if (!fields.clientName && fields.policyNumber) {
         const hash = await indexHash(await indexKey(env), job.agent_id, 'policy:' + fields.policyNumber.toUpperCase());
@@ -219,16 +227,17 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
         const response = await confirmDraft(env, job.agent_id, { message_id: job.message_id, received_at: reportRow.received_at }, fields, Boolean(settings?.contact_enabled), true);
         outcome = response.ok ? 'imported' : 'conflict';
       }
-      await stmt(env.DB, `INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)
+      await stmt(env.DB, `INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher,generation) VALUES (?,?,?,?,?,?)
         ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher`, job.agent_id, id, job.message_id, reportRow.received_at,
-        await seal(env, JSON.stringify({ fields, outcome }), 'entry:' + job.agent_id + ':' + id)).run();
-      await stmt(env.DB, 'UPDATE portfolio_imports SET cursor=? WHERE agent_id=? AND message_id=?', i + 1, job.agent_id, job.message_id).run();
+        await seal(env, JSON.stringify({ fields, outcome }), 'entry:' + job.agent_id + ':' + id), job.generation).run();
+      await stmt(env.DB, 'UPDATE portfolio_imports SET cursor=? WHERE agent_id=? AND message_id=? AND generation=?', i + 1, job.agent_id, job.message_id, job.generation).run();
     }
-    if (end >= rows.length) await stmt(env.DB, 'UPDATE portfolio_imports SET state=? WHERE agent_id=? AND message_id=?',
-      rows.length ? 'done' : 'unrecognized', job.agent_id, job.message_id).run();
+    if (end >= rows.length) await stmt(env.DB, `UPDATE portfolio_imports SET state=?,
+      active_generation=CASE WHEN ? THEN generation ELSE active_generation END WHERE agent_id=? AND message_id=? AND generation=?`,
+      rows.length ? 'done' : 'unrecognized', rows.length ? 1 : 0, job.agent_id, job.message_id, job.generation).run();
     complete = true;
   } finally {
-    await stmt(env.DB, 'UPDATE portfolio_imports SET lease_until=? WHERE agent_id=? AND message_id=?', complete ? 0 : Date.now() + 300000, job.agent_id, job.message_id).run();
+    await stmt(env.DB, 'UPDATE portfolio_imports SET lease_until=? WHERE agent_id=? AND message_id=? AND generation=?', complete ? 0 : Date.now() + 300000, job.agent_id, job.message_id, job.generation).run();
   }
 }
 
@@ -271,19 +280,22 @@ export async function portfolioRoute(request, env, agent) {
     const offset = Math.max(0, Math.min(100000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
-      WHERE e.agent_id=? ORDER BY e.received_at DESC,e.id LIMIT 51 OFFSET ?`, agent, offset);
+      LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
+      WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) ORDER BY e.received_at DESC,e.id LIMIT 51 OFFSET ?`, agent, offset);
     return reply({ entries: await Promise.all(rows.slice(0, 50).map(async e => ({ id: e.id, messageId: e.message_id,
       receivedAt: e.received_at, type: e.report_type, ...JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id)) }))), more: rows.length > 50 });
   }
   if (path === '/api/portfolio/summary' && request.method === 'GET') {
     const today = new Date().toISOString().slice(0, 10);
     const end = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const month = today.slice(0, 7);
     const counts = await one(env.DB, `SELECT
       (SELECT COUNT(*) FROM clients WHERE agent_id=?) AS clients,
       (SELECT COUNT(*) FROM client_policies WHERE agent_id=?) AS policies,
-      (SELECT COUNT(*) FROM client_policies WHERE agent_id=? AND due_date>=? AND due_date<=?) AS upcoming,
-      (SELECT COUNT(*) FROM portfolio_drafts WHERE agent_id=? AND state='pending') AS drafts`, agent, agent, agent, today, end, agent);
-    const rows = await all(env.DB, 'SELECT id,client_id,data_cipher,due_date FROM client_policies WHERE agent_id=? AND due_date>=? AND due_date<=? ORDER BY due_date LIMIT 50', agent, today, end);
+      (SELECT COUNT(*) FROM client_policies WHERE agent_id=? AND ((due_date>=? AND due_date<=?) OR (due_date IS NULL AND due_month=?))) AS upcoming,
+      (SELECT COUNT(*) FROM portfolio_drafts WHERE agent_id=? AND state='pending') AS drafts`, agent, agent, agent, today, end, month, agent);
+    const rows = await all(env.DB, `SELECT id,client_id,data_cipher,due_date,due_month FROM client_policies WHERE agent_id=?
+      AND ((due_date>=? AND due_date<=?) OR (due_date IS NULL AND due_month=?)) ORDER BY COALESCE(due_date,due_month) LIMIT 50`, agent, today, end, month);
     const upcoming = await Promise.all(rows.map(async p => ({ id: p.id, clientId: p.client_id, ...JSON.parse(await open(env, p.data_cipher, 'policy:' + agent + ':' + p.id)) })));
     return reply({ ...counts, dueWithin30Days: upcoming });
   }
