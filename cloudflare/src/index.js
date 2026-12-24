@@ -3,7 +3,7 @@ import { authRoute } from './auth.js';
 import { scheduledWork } from './scheduler.js';
 import { gmailRoute, gmailState, dispatchGmailJobs, consumeGmailJob, session } from './gmail.js';
 import { portfolioRoute } from './portfolio.js';
-import { dispatchPortfolioImports, consumePortfolioImport } from './portfolio.js';
+import { dispatchPortfolioImports, consumePortfolioImport, dispatchPortfolioLinks, consumePortfolioLinks } from './portfolio.js';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
@@ -29,11 +29,13 @@ export default {
     await scheduledWork(env, controller.scheduledTime);
     await dispatchGmailJobs(env);
     await dispatchPortfolioImports(env);
+    await dispatchPortfolioLinks(env);
   },
   async queue(batch, env) {
     for (const message of batch.messages) {
       try {
         if (message.body?.kind === 'portfolio') await consumePortfolioImport(env, message.body.id);
+        else if (message.body?.kind === 'portfolio-links') await consumePortfolioLinks(env);
         else if (message.body?.kind === 'gmail') await consumeGmailJob(env, message.body.id);
         message.ack();
       }

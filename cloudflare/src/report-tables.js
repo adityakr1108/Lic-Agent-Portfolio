@@ -60,6 +60,19 @@ export function isClientActivity(input, reportType) {
   const fields = activityFields(input, reportType);
   return fields.recordType !== 'commission-summary' && /^\d{9,10}$/.test(String(fields.policyNumber || '').trim());
 }
+
+// Only policyholder information belongs in a client portfolio.
+export function clientActivityFields(input, reportType) {
+  const f = activityFields(input, reportType);
+  const common = ['planTerm','planName','frequency','commencementDate','maturityDate','sumAssured','status'];
+  const specific = reportType === 'Premium due list'
+    ? ['dueDate','dueMonth','premiumAmount','dueCount','taxAmount','totalPremium']
+    : reportType === 'Commission bill'
+      ? ['reportDueDate','paidAmount','adjustmentDate']
+      : ['Premium receipt','Renewal','Maturity','Claim'].includes(reportType)
+        ? ['dueDate','dueMonth','premiumAmount','paymentDate','paymentAmount'] : [];
+  return Object.fromEntries([...common, ...specific].filter(k => f[k] != null && f[k] !== '').map(k => [k, f[k]]));
+}
 // PDF text items sometimes contain several adjacent column headings.
 const headerPattern = /\b(?:Name of (?:the )?Assured|Name of Life Assured|PH Name|Client Name|Customer Name|Policy\s*(?:No\.?|Number)|Premium Due Date|Premium Amount|Pln\/Tm|D\.?O\.?C\.?|DueDt|Risk Date|Adj\.?\s*Date|InstPrem|TotPrem|EstCom|Commn\.?|CBO|FUP|Flg|Mod|Due Date|Due|GST|S\.?No\.?|Description|Premium|Commission|Payment|Recovery)\b/gi;
 function splitHeaders(cells) {

@@ -266,8 +266,10 @@ function customers() {
   if (state.cloud && state.connected) {
     return heading('Clients', 'Search by client name, client ID or policy number.')
       + '<section class="panel"><div class="panel-head"><div><h2>Client portfolios</h2><p>Automatically imported records</p></div></div>'
-      + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Client ID</th><th>Policies</th><th></th></tr></thead><tbody>'
-        + portfolio.clients.map(c => '<tr tabindex="0" role="button" data-client="' + esc(c.id) + '"><td>' + esc(c.clientName) + '</td><td>' + esc(c.clientId || '—') + '</td><td>' + c.policies.length + '</td><td>Open</td></tr>').join('')
+      + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy numbers</th><th>Due date / month</th><th>Policies</th><th></th></tr></thead><tbody>'
+        + portfolio.clients.map(c => '<tr tabindex="0" role="button" data-client="' + esc(c.id) + '"><td>' + esc(c.clientName) + '</td><td>'
+          + esc(c.policies.map(p => p.policyNumber).join(', ') || '—') + '</td><td>'
+          + esc(c.policies.map(p => p.dueDate || p.dueMonth).filter(Boolean).join(', ') || '—') + '</td><td>' + c.policies.length + '</td><td>Open</td></tr>').join('')
         + '</tbody></table></div>' : '<div class="empty">No client names and policy numbers have been matched yet. Check the source reports and sync status.</div>') + '</section>'
       + '<div class="toolbar"><button class="secondary" data-action="clients-prev" ' + (portfolio.offset ? '' : 'disabled') + '>Previous</button>'
       + '<button class="secondary" data-action="clients-next" ' + (portfolio.more ? '' : 'disabled') + '>Next</button></div>';
@@ -423,18 +425,37 @@ async function findLinkClients(input) {
       || '<small>No matching clients.</small>';
   } catch (error) { toast(error.message); }
 }
-async function openClient(id) {
+async function openClient(id, offset = 0) {
   try {
-    const c = await api('/api/portfolio/clients/' + encodeURIComponent(id));
-    lastFocus = document.activeElement;
+    const [c, history] = await Promise.all([api('/api/portfolio/clients/' + encodeURIComponent(id)),
+      api('/api/portfolio/clients/' + encodeURIComponent(id) + '/activity?offset=' + offset)]);
+    if (!offset) lastFocus = document.activeElement;
+    const labels = { ...Object.fromEntries(portfolioFields), reportDueDate: 'Due date on bill', paidAmount: 'Premium on bill',
+      adjustmentDate: 'Adjustment date', dueCount: 'Installments due', taxAmount: 'GST', totalPremium: 'Total premium',
+      paymentDate: 'Payment date', paymentAmount: 'Payment amount' };
+    const historyHtml = history.entries.map(a => '<section class="history-item"><h4>' + esc(a.type || 'LIC report')
+      + ' · ' + esc(dateLabel(a.receivedAt)) + '</h4><p>Policy ' + esc(a.policyNumber) + '</p><dl class="detail-list">'
+      + Object.entries(a.fields).map(([k,v]) => '<div><dt>' + esc(labels[k] || k) + '</dt><dd>' + esc(v) + '</dd></div>').join('')
+      + '</dl><button class="secondary" data-report="' + esc(a.messageId) + '">View source report</button></section>').join('');
     document.querySelector('.drawer-head > span').textContent = 'CLIENT PORTFOLIO';
     document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(c.clientName) + '</h2>'
       + '<p>Client ID · ' + esc(c.clientId || 'Not recorded') + '</p>'
       + (c.email ? '<p>Email · ' + esc(c.email) + '</p>' : '') + (c.phone ? '<p>Phone · ' + esc(c.phone) + '</p>' : '')
-      + c.policies.map(p => '<h3>Policy ' + esc(p.policyNumber) + '</h3><dl class="detail-list">'
-        + portfolioFields.filter(([k]) => !['clientName', 'clientId', 'policyNumber'].includes(k) && p[k])
-          .map(([k, label]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(p[k]) + '</dd></div>').join('')
-        + '</dl>' + (p.sourceMessageId ? '<button class="secondary" data-report="' + esc(p.sourceMessageId) + '">View source report</button>' : '')).join('');
+      + c.policies.map(p => {
+        const details = { ...p };
+        for (const a of history.entries.filter(a => a.policyNumber === p.policyNumber)) {
+          for (const k of ['planName','planTerm','frequency','commencementDate','maturityDate','sumAssured','status']) {
+            if (!details[k] && a.fields[k]) details[k] = a.fields[k];
+          }
+        }
+        return '<h3>Policy ' + esc(p.policyNumber) + '</h3><dl class="detail-list">'
+          + portfolioFields.filter(([k]) => !['clientName', 'clientId', 'policyNumber'].includes(k) && details[k])
+            .map(([k, label]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(details[k]) + '</dd></div>').join('') + '</dl>';
+      }).join('')
+      + '<h3>Policy report history</h3>' + (history.indexing ? '<p class="detail-copy">Older report links are being indexed automatically.</p>' : '')
+      + (historyHtml || '<p class="detail-copy">No additional client fields found on this page.</p>')
+      + '<div class="toolbar">' + (offset ? '<button class="secondary" data-client-page="' + esc(id) + '" data-offset="' + Math.max(0, offset - 25) + '">Previous</button>' : '')
+      + (history.more ? '<button class="secondary" data-client-page="' + esc(id) + '" data-offset="' + (offset + 25) + '">Next</button>' : '') + '</div>';
     overlay.hidden = false; document.querySelector('#close-drawer').focus();
   } catch (error) { toast(error.message); }
 }
@@ -669,6 +690,8 @@ document.addEventListener('click', async e => {
   if (scheme) { openScheme(scheme.dataset.scheme); return; }
   const report = e.target.closest('[data-report]');
   if (report) { await openReport(report.dataset.report); return; }
+  const clientPage = e.target.closest('[data-client-page]');
+  if (clientPage) { await openClient(clientPage.dataset.clientPage, Number(clientPage.dataset.offset)); return; }
   const client = e.target.closest('[data-client]');
   if (client) { await openClient(client.dataset.client); return; }
   const draft = e.target.closest('[data-draft]');

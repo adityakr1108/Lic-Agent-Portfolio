@@ -1,5 +1,5 @@
 import { seal, open, indexKey, indexHash } from './vault.js';
-import { activityFields, isClientActivity } from './report-tables.js';
+import { activityFields, isClientActivity, clientActivityFields } from './report-tables.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -114,6 +114,74 @@ async function clientDetail(env, agent, id) {
   const rows = await all(env.DB, 'SELECT * FROM client_policies WHERE agent_id=? AND client_id=? ORDER BY updated_at DESC', agent, id);
   const policies = await Promise.all(rows.map(async p => ({ id: p.id, ...JSON.parse(await open(env, p.data_cipher, 'policy:' + agent + ':' + p.id)) })));
   return { id, ...profile, policies };
+}
+
+async function entryPolicyHash(key, agent, data) {
+  const policy = String(activityFields(data.fields || {}).policyNumber || '').trim().toUpperCase();
+  return isClientActivity(data.fields || {}) ? indexHash(key, agent, 'policy:' + policy) : null;
+}
+
+// Older encrypted entries need their policy index built without exposing policy numbers.
+export async function dispatchPortfolioLinks(env) {
+  if (!env.GMAIL_QUEUE || !await one(env.DB, 'SELECT 1 AS n FROM portfolio_entries WHERE link_checked=0 LIMIT 1')) return;
+  const now = Date.now();
+  const claim = await one(env.DB, 'UPDATE portfolio_link_state SET heartbeat=? WHERE id=1 AND heartbeat<? RETURNING id', now, now - 300000);
+  if (!claim) return;
+  try { await env.GMAIL_QUEUE.send({ kind: 'portfolio-links' }); }
+  catch (error) {
+    await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=0 WHERE id=1 AND heartbeat=?', now).run();
+    throw error;
+  }
+}
+
+export async function consumePortfolioLinks(env) {
+  const rows = await all(env.DB, 'SELECT agent_id,id,data_cipher FROM portfolio_entries WHERE link_checked=0 LIMIT 40');
+  const key = await indexKey(env);
+  const updates = await Promise.all(rows.map(async row => {
+    let hash = null;
+    try {
+      const data = JSON.parse(await open(env, row.data_cipher, 'entry:' + row.agent_id + ':' + row.id));
+      hash = await entryPolicyHash(key, row.agent_id, data);
+    } catch { console.error('A portfolio entry could not be indexed.'); }
+    return stmt(env.DB, 'UPDATE portfolio_entries SET policy_hash=?,link_checked=1 WHERE agent_id=? AND id=? AND link_checked=0',
+      hash, row.agent_id, row.id);
+  }));
+  if (updates.length) await env.DB.batch(updates);
+  if (await one(env.DB, 'SELECT 1 AS n FROM portfolio_entries WHERE link_checked=0 LIMIT 1')) {
+    await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=? WHERE id=1', Date.now()).run();
+    await env.GMAIL_QUEUE.send({ kind: 'portfolio-links' });
+  } else await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=0 WHERE id=1').run();
+}
+
+async function clientActivity(env, agent, id, offset) {
+  const client = await one(env.DB, 'SELECT profile_cipher FROM clients WHERE agent_id=? AND id=?', agent, id);
+  if (!client) return { entries: [], more: false, indexing: false };
+  const profile = JSON.parse(await open(env, client.profile_cipher, 'client:' + agent + ':' + id));
+  const rows = await all(env.DB, `SELECT e.id,e.message_id,e.received_at,e.data_cipher,r.report_type
+    FROM client_policies c JOIN portfolio_entries e ON e.agent_id=c.agent_id AND e.policy_hash=c.policy_hash
+    LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
+    LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
+    WHERE c.agent_id=? AND c.client_id=? AND e.generation=COALESCE(p.active_generation,0)
+    ORDER BY e.received_at DESC,e.id LIMIT 26 OFFSET ?`, agent, id, offset);
+  const entries = await Promise.all(rows.slice(0, 25).map(async row => {
+    const data = JSON.parse(await open(env, row.data_cipher, 'entry:' + agent + ':' + row.id));
+    const fields = activityFields(data.fields || {}, row.report_type);
+    if (fields.clientName && !compatibleNames(fields.clientName, profile.clientName)) return null;
+    if (data.outcome === 'conflict' && !fields.clientName) return null;
+    const relevant = clientActivityFields(fields, row.report_type);
+    if (!Object.keys(relevant).length) return null;
+    return { id: row.id, messageId: row.message_id, receivedAt: row.received_at, type: row.report_type,
+      policyNumber: fields.policyNumber, fields: relevant };
+  }));
+  const indexing = Boolean(await one(env.DB, 'SELECT 1 AS n FROM portfolio_entries WHERE agent_id=? AND link_checked=0 LIMIT 1', agent));
+  return { entries: entries.filter(Boolean), more: rows.length > 25, indexing };
+}
+
+export function compatibleNames(a, b) {
+  const words = s => String(s || '').toUpperCase().match(/[\p{L}]+/gu) || [];
+  const x = words(a), y = words(b);
+  return x.length > 0 && x.length === y.length && x.every((w, i) =>
+    w === y[i] || (w.length === 1 || y[i].length === 1) && w[0] === y[i][0]);
 }
 async function confirmDraft(env, agent, draft, input, contact, automatic = false) {
   for (const k of ['commencementDate', 'maturityDate', 'dueDate']) {
@@ -233,9 +301,11 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
         const response = await confirmDraft(env, job.agent_id, { message_id: job.message_id, received_at: reportRow.received_at }, fields, Boolean(settings?.contact_enabled), true);
         outcome = response.ok ? 'imported' : 'conflict';
       }
-      await stmt(env.DB, `INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher,generation) VALUES (?,?,?,?,?,?)
-        ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher`, job.agent_id, id, job.message_id, reportRow.received_at,
-        await seal(env, JSON.stringify({ fields, outcome }), 'entry:' + job.agent_id + ':' + id), job.generation).run();
+      const data = { fields, outcome };
+      const hash = await entryPolicyHash(await indexKey(env), job.agent_id, data);
+      await stmt(env.DB, `INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher,generation,policy_hash,link_checked) VALUES (?,?,?,?,?,?,?,1)
+        ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher,policy_hash=excluded.policy_hash,link_checked=1`, job.agent_id, id, job.message_id, reportRow.received_at,
+        await seal(env, JSON.stringify(data), 'entry:' + job.agent_id + ':' + id), job.generation, hash).run();
       await stmt(env.DB, 'UPDATE portfolio_imports SET cursor=? WHERE agent_id=? AND message_id=? AND generation=?', i + 1, job.agent_id, job.message_id, job.generation).run();
     }
     if (end >= rows.length) await stmt(env.DB, `UPDATE portfolio_imports SET state=?,
@@ -327,6 +397,11 @@ export async function portfolioRoute(request, env, agent) {
     } else rows = await all(env.DB, 'SELECT id FROM clients WHERE agent_id=? ORDER BY updated_at DESC LIMIT 51 OFFSET ?', agent, offset);
     const clients = await Promise.all(rows.slice(0, 50).map(r => clientDetail(env, agent, r.id)));
     return reply({ clients, more: rows.length > 50 });
+  }
+  const activityMatch = path.match(/^\/api\/portfolio\/clients\/([a-f0-9-]{36})\/activity$/);
+  if (activityMatch && request.method === 'GET') {
+    const offset = Math.max(0, Math.min(100000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
+    return reply(await clientActivity(env, agent, activityMatch[1], offset));
   }
   const clientMatch = path.match(/^\/api\/portfolio\/clients\/([a-f0-9-]{36})$/);
   if (clientMatch && request.method === 'GET') {

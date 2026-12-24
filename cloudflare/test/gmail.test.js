@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints, dispatchGmailJobs, consumeGmailJob, reportImportStatus } from '../src/gmail.js';
-import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports } from '../src/portfolio.js';
+import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports, consumePortfolioLinks, compatibleNames } from '../src/portfolio.js';
 import { pdfLines, tableRows } from '../src/report-tables.js';
 import { authRoute, appSession } from '../src/auth.js';
 import { scheduledWork } from '../src/scheduler.js';
@@ -24,6 +24,8 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0009_retry_multiline_headers.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0010_parallel_imports.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0011_lic_report_layouts.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0012_queue_missing_portfolios.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0013_link_client_report_activity.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -148,6 +150,42 @@ test('portfolio excludes new and legacy accounting summary rows', async () => {
     assert.equal((await current.json()).entries.length, 1);
     assert.equal(db.db.prepare('SELECT COUNT(*) n FROM portfolio_entries WHERE generation=1').get().n, 1);
     assert.equal(db.db.prepare('SELECT COUNT(*) n FROM clients').get().n, 1);
+  } finally { db.db.close(); }
+});
+
+test('client history links old and new policy rows without exposing agent accounting or other names', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com', msg = 'new1';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    const insertReport = db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)');
+    const fields = { recordType: 'premium-due', clientName: 'MAMTA KUMARI AGRAWAL', policyNumber: '517918588',
+      premiumAmount: '6005', dueMonth: '11/2026', estimatedCommission: '300' };
+    insertReport.run(agent, msg, 'Premium due list', 20,
+      await seal(env, JSON.stringify({ documents: [{ rows: [fields] }] }), 'report:' + agent + ':' + msg), 'test');
+    await queuePortfolioImport(db, agent, msg).run();
+    await advancePortfolioImports(env);
+    const client = db.db.prepare('SELECT id FROM clients').get();
+    insertReport.run(agent, 'old1', 'Commission bill', 10, 'unused', 'test');
+    const insert = db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)');
+    for (const [id, name] of [['old-good','M K AGRAWAL'], ['old-other','OTHER PERSON']]) {
+      const data = { outcome: 'conflict', fields: { clientName: name, policyNumber: '517918588', paidAmount: '6005',
+        commissionAmount: '300', branchCode: '521' } };
+      insert.run(agent, id, 'old1', 10, await seal(env, JSON.stringify(data), 'entry:' + agent + ':' + id));
+    }
+    await consumePortfolioLinks(env);
+    const response = await portfolioRoute(new Request('https://app.example/api/portfolio/clients/' + client.id + '/activity'), env, agent);
+    const history = await response.json();
+    assert.equal(history.indexing, false);
+    assert.equal(history.entries.length, 2);
+    assert.equal(history.entries[0].fields.premiumAmount, '6005');
+    assert.equal(history.entries[0].fields.estimatedCommission, undefined);
+    assert.equal(history.entries[1].fields.paidAmount, '6005');
+    assert.equal(history.entries[1].fields.commissionAmount, undefined);
+    assert.equal(history.entries[1].fields.branchCode, undefined);
+    assert.equal(compatibleNames('M K AGRAWAL', 'MAMTA KUMARI AGRAWAL'), true);
+    assert.equal(compatibleNames('OTHER PERSON', 'MAMTA KUMARI AGRAWAL'), false);
   } finally { db.db.close(); }
 });
 
