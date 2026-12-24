@@ -1,6 +1,8 @@
 import { recognizeImage } from './scanner.js';
+import { calculatorPage, bindCalculator } from './calculator.js';
 
 const paths = {
+  calculator: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h1m3 0h1m3 0h.1M8 15h1m3 0h1m3 0h.1M8 18h1m3 0h1m3 0h.1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   camera: '<path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="3.5"/>',
   upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
@@ -713,8 +715,8 @@ function linkedScheme(payment) {
 function render() {
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
   if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
-  if (state.cloud && !state.connected && !['gmail', 'schemes'].includes(page)) page = 'gmail';
-  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Customers', reports: 'LIC reports', review: 'Review records', gmail: 'Gmail connection', schemes: 'Policy schemes' };
+  if (state.cloud && !state.connected && !['gmail', 'schemes', 'calculator'].includes(page)) page = 'gmail';
+  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Customers', reports: 'LIC reports', review: 'Review records', gmail: 'Gmail connection', schemes: 'Policy schemes', calculator: 'Premium calculator' };
   document.querySelector('#crumb').textContent = titles[page];
   document.querySelector('#reports-nav').hidden = !(state.cloud && state.connected);
   document.querySelector('#review-nav').hidden = true;
@@ -730,7 +732,8 @@ function render() {
   document.querySelector('.profile strong').textContent = state.connected ? 'Employee workspace' : 'Public workspace';
     document.querySelector('.profile span').textContent = state.connected ? 'Private reports' : 'Public catalog';
   }
-  main.innerHTML = ({ overview, payments, customers, reports: reportsPage, review: reviewPage, gmail: gmailPage, schemes: schemesPage })[page]();
+  main.innerHTML = ({ overview, payments, customers, reports: reportsPage, review: reviewPage, gmail: gmailPage, schemes: schemesPage, calculator: calculatorPage })[page]();
+  if (page === 'calculator') bindCalculator(main);
   main.querySelectorAll('table').forEach(table => {
     const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
     table.querySelectorAll('tbody tr').forEach(row => [...row.cells].forEach((cell, i) => { cell.dataset.label = labels[i] || ''; }));
