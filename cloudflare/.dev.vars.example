@@ -1,0 +1,9 @@
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI=http://localhost:8787/auth/google/callback
+GOOGLE_SIGNIN_REDIRECT_URI=http://localhost:8787/auth/signin/callback
+RESEND_API_KEY=
+GMAIL_ENCRYPTION_KEY=
+# Optional private HTTPS OCR service
+OCR_SERVICE_URL=
+OCR_SERVICE_TOKEN=

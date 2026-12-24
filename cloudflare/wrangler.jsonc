@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lic-policy-portfolio",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-24",
+  "assets": {
+    "directory": "./assets",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "lic-policy-db",
+    "database_id": "5d5b136d-7dab-4594-b531-83a344093bea",
+    "migrations_dir": "migrations"
+  }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "observability": { "enabled": true }
+}

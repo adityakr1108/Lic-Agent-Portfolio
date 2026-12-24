@@ -1,0 +1,24 @@
+{
+  "name": "lic-policy-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-assets.js",
+    "dev": "npm run build && wrangler dev --test-scheduled",
+    "test": "node --test",
+    "deploy": "node check-deploy.js && npm run build && wrangler deploy",
+    "seed:sql": "node seed.js",
+    "migrate:local": "wrangler d1 migrations apply lic-policy-db --local",
+    "migrate:remote": "wrangler d1 migrations apply lic-policy-db --remote"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "unpdf": "^3.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

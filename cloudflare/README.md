@@ -1,0 +1,41 @@
+# Cloudflare deployment
+
+The Worker serves the agent application and uses D1 for accounts, encrypted Gmail credentials, reports, portfolios and the public LIC policy catalog.
+
+## Account setup
+
+1. Configure a Google Cloud OAuth **Web application** client with both redirect URIs on the deployed hostname:
+   - `https://YOUR_HOST/auth/signin/callback` for Google-only sign-in
+   - `https://YOUR_HOST/auth/google/callback` for the separate Gmail connection
+2. Enable the Gmail API and configure the consent screen. In Testing, add each test user. Gmail linking requests `gmail.readonly`. Sign-in requests `openid email`. Google may require restricted-scope verification and a security assessment for production.
+3. Verify `adityakr1108.tech` with Resend and configure its required DNS records. OTP emails are sent from `no-reply@adityakr1108.tech` through Resend. Create a restricted sending API key.
+4. Set Worker secrets using `npx wrangler secret put NAME` from this directory. Keep them out of Git:
+   - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+   - `GOOGLE_SIGNIN_REDIRECT_URI`, `GOOGLE_REDIRECT_URI` with the exact URLs above
+   - `RESEND_API_KEY`
+   - `GMAIL_ENCRYPTION_KEY`, a base64-encoded random 32-byte key
+5. Signup verifies ownership of the entered email by a ten-minute OTP. The entered LIC agent ID and mobile number are self-declared. No LIC registry or mobile verification service is connected.
+
+Generate a key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Back it up securely. Changing it makes existing encrypted data unreadable without migration.
+
+## Deploy
+
+Use Node.js 24. From this directory run `npm ci` and `npx wrangler login`. Create a D1 database with `npx wrangler d1 create lic-policy-db` and put its UUID in `wrangler.jsonc`. Run `npm run migrate:remote` and `npm run deploy`. The deployment prints the actual Worker URL. Register that hostname in Google Cloud and set the secrets above.
+
+GitHub Actions also runs migrations, tests and deployment on pushes to main. Configure repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers and D1 permissions. The workflow can manually seed the existing LIC catalog. No sample customer data is returned by the cloud app.
+
+For local development copy `.dev.vars.example` to `.dev.vars`, add the secrets and register `http://localhost:8787/auth/signin/callback` and `http://localhost:8787/auth/google/callback` in Google Cloud. Run `npm run migrate:local` then `npm run dev`. Never commit `.dev.vars`.
+
+## Schedule
+
+The five-minute Worker trigger advances background batches. LIC policy crawling starts once on the last UTC day of each month and continues until complete or seven days elapse. Gmail cycles start every 72 hours on a UTC epoch-aligned schedule. Each cycle drains the sender-filtered queue, with retries and history cursors. Newly linked accounts wait for the next cycle unless a cycle is already running. Users have no manual refresh endpoint.
+
+The sender is `automailer.sdc@licindia.com`. Matching From headers alone do not authenticate a message. PDF text and explicitly labelled fields produce review drafts. Confirmed records populate the dashboard. No format-specific LIC parser has been validated against real PDFs.
+
+## Privacy and OCR
+
+Review `/privacy.html` and add the operator's identity and contact details before production. Reports and tokens are encrypted in D1. Disconnecting deletes the linked portfolio and attempts Google revocation. Sign-out ends the application session.
+
+Optional private OCR is in `../ocr`. Deploy the container behind a trusted HTTPS proxy on approved infrastructure. Set `OCR_SERVICE_URL` and `OCR_SERVICE_TOKEN` as Worker secrets and `OCR_TOKEN` on the container. Each agent must opt in. Scanned reports already imported need an administrator-controlled reprocessing procedure. The container uses Poppler and Tesseract, with a ten-page English limit.
+
+Review the [Google Workspace user data policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) and [restricted-scope requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification). External apps in Testing may receive refresh tokens that expire after seven days.

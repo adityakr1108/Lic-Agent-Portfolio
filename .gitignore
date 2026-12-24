@@ -1,0 +1,6 @@
+.env
+node_modules/
+*.log
+.npm-cache/
+catalog.json.tmp
+catalog.lock

@@ -1,0 +1,238 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints } from '../src/gmail.js';
+import { labelledDrafts, draftStatements, portfolioRoute } from '../src/portfolio.js';
+import { authRoute, appSession } from '../src/auth.js';
+import { scheduledWork } from '../src/scheduler.js';
+
+class D1 {
+  constructor() {
+    this.db = new DatabaseSync(':memory:');
+    this.db.exec('PRAGMA foreign_keys=ON');
+    this.db.exec(readFileSync(new URL('../migrations/0002_gmail.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0003_portfolio.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0004_schedule.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0005_accounts.sql', import.meta.url), 'utf8'));
+  }
+  prepare(sql) {
+    const db = this.db;
+    const make = args => ({
+      bind: (...values) => make(values),
+      first: async () => db.prepare(sql).get(...args) || null,
+      all: async () => ({ results: db.prepare(sql).all(...args) }),
+      run: async () => ({ meta: db.prepare(sql).run(...args) })
+    });
+    return make([]);
+  }
+  async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
+}
+test('scheduler starts policy cycles on the last UTC day and gates Gmail cycles', async () => {
+  const db = new D1(), original = globalThis.fetch;
+  db.db.exec(readFileSync(new URL('../migrations/0001_catalog.sql', import.meta.url), 'utf8'));
+  globalThis.fetch = async () => new Response('Unavailable', { status: 503 });
+  try {
+    const env = { DB: db };
+    await scheduledWork(env, Date.parse('2027-01-30T12:00:00Z'));
+    assert.equal(db.db.prepare('SELECT policy_active FROM scheduler_state').get().policy_active, 0);
+    const cycle = db.db.prepare('SELECT gmail_cycle FROM scheduler_state').get().gmail_cycle;
+    await scheduledWork(env, Date.parse('2027-01-31T12:00:00Z'));
+    const state = db.db.prepare('SELECT * FROM scheduler_state').get();
+    assert.equal(state.policy_month, '2027-01');
+    assert.equal(state.policy_active, 1);
+    assert.equal(state.gmail_cycle, cycle);
+  } finally { globalThis.fetch = original; db.db.close(); }
+});
+test('email OTP registration and Google-only sign-in', async () => {
+  const db = new D1(), original = globalThis.fetch;
+  const env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret', RESEND_API_KEY: 'test',
+    GOOGLE_SIGNIN_REDIRECT_URI: 'https://app.example/auth/signin/callback' };
+  let code;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('api.resend.com')) {
+      const mail = JSON.parse(options.body);
+      assert.equal(mail.from, 'no-reply@adityakr1108.tech');
+      code = mail.text.match(/\d{6}/)[0]; return Response.json({ id: 'test' });
+    }
+    if (String(url).includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test' });
+    return Response.json({ email: 'agent@example.com', email_verified: true });
+  };
+  const req = (path, body, cookie) => new Request('https://app.example' + path, body ? {
+    method: 'POST', headers: { Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' }, body: JSON.stringify(body)
+  } : { headers: cookie ? { Cookie: cookie } : {} });
+  try {
+    assert.equal((await authRoute(req('/api/auth/signup', { email: 'agent@example.com', name: 'Agent', clientId: 'LIC123', mobile: '9876543210' }), env)).status, 200);
+    assert.equal((await authRoute(req('/api/auth/verify', { email: 'agent@example.com', code }), env)).status, 200);
+    const start = await authRoute(req('/auth/signin'), env);
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const flow = start.headers.get('set-cookie').split(';')[0];
+    const callback = await authRoute(req('/auth/signin/callback?state=' + state + '&code=test', null, flow), env);
+    const session = callback.headers.getSetCookie().find(c => c.startsWith('__Host-app_session=')).split(';')[0];
+    assert.equal(await appSession(req('/', null, session), env), 'agent@example.com');
+  } finally { globalThis.fetch = original; db.db.close(); }
+});
+function samplePdf(text) {
+  const content = 'BT /F1 12 Tf 50 750 Td (' + text + ') Tj ET';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ' + Buffer.byteLength(content) + ' >>\nstream\n' + content + '\nendstream'
+  ];
+  let pdf = '%PDF-1.4\n', offsets = [0];
+  for (let i = 0; i < objects.length; i++) {
+    offsets.push(Buffer.byteLength(pdf)); pdf += (i + 1) + ' 0 obj\n' + objects[i] + '\nendobj\n';
+  }
+  const start = Buffer.byteLength(pdf);
+  pdf += 'xref\n0 6\n0000000000 65535 f \n' + offsets.slice(1).map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('');
+  return Buffer.from(pdf + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF').toString('base64url');
+}
+test('matches the exact LIC sender and classifies known and unknown subjects', () => {
+  assert.equal(senderMatches('LIC <automailer.sdc@licindia.com>'), true);
+  assert.equal(senderMatches('automailer.sdc@licindia.com.evil.example'), false);
+  assert.equal(senderMatches('automailer.sdc@licindia.com <other@example.com>'), false);
+  assert.equal(reportType('Agency Commission Bill for Agent'), 'Commission bill');
+  assert.equal(reportType('Premium Due List For The Agent'), 'Premium due list');
+  assert.equal(reportType('New report format'), 'Other LIC report');
+  assert.deepEqual(reportHints('123456789 Rs. 12,500').policies, ['123456789']);
+});
+test('reviewed drafts create isolated client portfolios with multiple policies', async () => {
+  const db = new D1();
+  const env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com', other = 'two@example.com';
+  db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+  db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(other, other);
+  const call = (path, who, data) => portfolioRoute(new Request('https://app.example' + path, data ? {
+    method: 'POST', headers: { Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' },
+    body: JSON.stringify(data)
+  } : {}), env, who);
+  try {
+    const source = 'Client ID: C001\nClient Name: Sample Person\nPolicy Number: 123456789\nPremium Amount: 12000\nPremium Due Date: 2027-01-10';
+    assert.equal(labelledDrafts(source)[0].clientName, 'Sample Person');
+    assert.equal(labelledDrafts('123456789 arbitrary table').length, 0);
+    await db.batch(await draftStatements(env, agent, 'msg1', { documents: [{ text: source }] }, false));
+    await db.batch(await draftStatements(env, agent, 'msg2', { documents: [{ text: source.replace('123456789', '123456780') }] }, false));
+    const drafts = (await (await call('/api/portfolio/drafts', agent)).json()).drafts;
+    assert.equal(drafts.length, 2);
+    assert.equal((await call('/api/portfolio/drafts/' + drafts[0].id, other, { fields: drafts[0].fields })).status, 404);
+    for (const draft of drafts) assert.equal((await call('/api/portfolio/drafts/' + draft.id, agent, { fields: draft.fields })).status, 200);
+    const result = await (await call('/api/portfolio/clients?q=Sample', agent)).json();
+    assert.equal(result.clients.length, 1);
+    assert.equal(result.clients[0].policies.length, 2);
+    assert.equal((await (await call('/api/portfolio/clients?q=Sam', agent)).json()).clients.length, 1);
+    assert.equal((await (await call('/api/portfolio/clients?q=123456789', agent)).json()).clients.length, 1);
+    assert.equal((await (await call('/api/portfolio/clients', other)).json()).clients.length, 0);
+    assert.ok(!db.db.prepare('SELECT profile_cipher FROM clients').get().profile_cipher.includes('Sample Person'));
+    await db.batch(await draftStatements(env, agent, 'msg3', { documents: [{ text: 'Policy Number: 123456781' }] }, false));
+    const extra = (await (await call('/api/portfolio/drafts', agent)).json()).drafts[0];
+    assert.equal((await call('/api/portfolio/drafts/' + extra.id, agent, {
+      fields: { ...extra.fields, clientName: 'Sample Person', existingClientId: result.clients[0].id }
+    })).status, 200);
+    assert.equal((await (await call('/api/portfolio/clients', agent)).json()).clients[0].policies.length, 3);
+  } finally { db.db.close(); }
+});
+test('OAuth, encrypted import, PDF extraction and per-account isolation', async () => {
+  const db = new D1(), original = globalThis.fetch;
+  const env = { DB: db, GOOGLE_CLIENT_ID: 'client', GOOGLE_CLIENT_SECRET: 'secret',
+    GOOGLE_REDIRECT_URI: 'https://app.example/auth/google/callback',
+    GOOGLE_ALLOWED_EMAILS: 'one@example.com,two@example.com', GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  env.OCR_SERVICE_URL = 'https://ocr.example/ocr'; env.OCR_SERVICE_TOKEN = 'test-token';
+  const pdf = samplePdf('123456789 Customer Rs. 12500');
+  let historyCalls = 0, refreshCalls = 0, scanned = false, ocrCalls = 0;
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    if (url.hostname === 'ocr.example') {
+      ocrCalls++;
+      assert.equal(options.headers.Authorization, 'Bearer test-token');
+      return Response.json({ text: 'Client Name: Sample Person\\nPolicy Number: 123456789' });
+    }
+    if (url.hostname === 'oauth2.googleapis.com') {
+      const body = new URLSearchParams(options.body);
+      if (body.get('grant_type') === 'refresh_token') refreshCalls++;
+      const id = body.get('code') || body.get('refresh_token');
+      return Response.json({ access_token: id, refresh_token: id, expires_in: 3600 });
+    }
+    if (url.pathname.endsWith('/profile')) {
+      const id = options.headers.Authorization.split(' ')[1];
+      return Response.json({ emailAddress: id + '@example.com', historyId: '100' });
+    }
+    if (url.pathname.endsWith('/history')) {
+      historyCalls++;
+      return Response.json({ historyId: '101', history: [{ labelsAdded: [
+        { message: { id: 'msg1' } }, { message: { id: 'unrelated' } }
+      ] }] });
+    }
+    if (url.pathname.endsWith('/messages')) {
+      assert.ok(url.searchParams.get('q').includes('from:automailer.sdc@licindia.com'));
+      return Response.json({ messages: [{ id: 'msg1' }, { id: 'spoof' }] });
+    }
+    if (url.pathname.endsWith('/attachments/att')) return Response.json({ data: scanned ? samplePdf(' ') : pdf });
+    const spoof = url.pathname.endsWith('/spoof');
+    return Response.json({ internalDate: '1760000000000', payload: { headers: [
+      { name: 'From', value: spoof ? 'other@example.com' : 'LIC <automailer.sdc@licindia.com>' },
+      { name: 'Subject', value: 'Premium Due List' }
+    ], parts: [{ mimeType: 'application/pdf', filename: 'due.pdf', body: { attachmentId: 'att', size: 1000 } }] } });
+  };
+  const request = (path, cookie, method = 'GET') => new Request('https://app.example' + path, {
+    method, headers: { ...(cookie ? { Cookie: cookie } : {}), ...(method === 'POST' ? { Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' } : {}) }
+  });
+  async function login(id) {
+    const email = id + '@example.com', sid = 'session-' + id;
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,0)').run(email, 'test');
+    db.db.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(sid).digest('base64url'), email, Date.now() + 86400000);
+    const appCookie = '__Host-app_session=' + sid;
+    const start = await gmailRoute(request('/auth/google', appCookie), env);
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const flow = start.headers.get('set-cookie').split(';')[0];
+    const callback = await gmailRoute(request('/auth/google/callback?state=' + state + '&code=' + id, flow + '; ' + appCookie), env);
+    assert.equal(callback.headers.get('location'), '/?auth=connected');
+    return appCookie;
+  }
+  try {
+    const one = await login('one'), two = await login('two');
+    assert.equal((await gmailState(request('/', one), env)).account, 'one@example.com');
+    await runGmailTick(env);
+    const ownSearch = await (await gmailRoute(request('/api/gmail/reports?policy=123456789', one), env)).json();
+    const otherSearch = await (await gmailRoute(request('/api/gmail/reports?policy=123456789', two), env)).json();
+    assert.equal(ownSearch.reports.length, 1);
+    assert.equal(otherSearch.reports.length, 0);
+    await db.prepare('UPDATE gmail_accounts SET next_sync_at=0').run();
+    await db.prepare('UPDATE gmail_accounts SET access_expires=0 WHERE email=?').bind('one@example.com').run();
+    await runGmailTick(env);
+    await db.prepare('UPDATE gmail_accounts SET next_sync_at=0').run();
+    await runGmailTick(env);
+    assert.ok(historyCalls > 0);
+    assert.ok(refreshCalls > 0);
+    const account = db.db.prepare('SELECT history_id,last_error FROM gmail_accounts WHERE email=?').get('one@example.com');
+    assert.equal(account.history_id, '101');
+    assert.equal(account.last_error, null);
+    const stored = db.db.prepare('SELECT * FROM gmail_reports WHERE email=?').all('one@example.com');
+    assert.equal(stored.length, 1);
+    assert.ok(!stored[0].report_cipher.includes('123456789'));
+    const detail = await (await gmailRoute(request('/api/gmail/reports/msg1', one), env)).json();
+    assert.deepEqual(detail.hints.policies, ['123456789']);
+    assert.ok(detail.documents[0].text.includes('Customer'));
+    const settingsRequest = new Request('https://app.example/api/portfolio/settings', {
+      method: 'POST', headers: { Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' },
+      body: JSON.stringify({ ocrEnabled: true })
+    });
+    assert.equal((await portfolioRoute(settingsRequest, env, 'one@example.com')).status, 200);
+    scanned = true;
+    await db.prepare('INSERT INTO gmail_jobs(email,message_id,reprocess) VALUES (?,?,1)').bind('one@example.com', 'msg1').run();
+    await db.prepare('UPDATE gmail_accounts SET next_sync_at=0 WHERE email=?').bind('one@example.com').run();
+    await runGmailTick(env, Date.now(), 'one@example.com');
+    assert.equal(ocrCalls, 1);
+    const ocrReport = await (await gmailRoute(request('/api/gmail/reports/msg1', one), env)).json();
+    assert.ok(ocrReport.documents[0].warning.includes('OCR'));
+    assert.equal((await gmailRoute(request('/api/gmail/reports/msg1', null), env)).status, 401);
+    const other = await (await gmailRoute(request('/api/gmail/reports', two), env)).json();
+    assert.ok(other.reports.length <= 1);
+    await gmailRoute(request('/api/gmail/disconnect', one, 'POST'), env);
+    assert.equal((await gmailRoute(request('/api/gmail/reports/msg1', one), env)).status, 401);
+    assert.equal(db.db.prepare('SELECT COUNT(*) AS n FROM gmail_reports WHERE email=?').get('one@example.com').n, 0);
+  } finally { globalThis.fetch = original; db.db.close(); }
+});

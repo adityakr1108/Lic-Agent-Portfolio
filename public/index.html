@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17172e">
+  <title>LIC Portfolio · Employee workspace</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none"><path d="M20 5 32 10v9c0 8-5 13-12 16C13 32 8 27 8 19v-9L20 5Z" stroke="currentColor" stroke-width="2.4"/><path d="M13 20c2-5 5-7 7-7s5 2 7 7c-3-1-5-1-7 1-2-2-4-2-7-1Zm7 1v7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div><strong>LIC Portfolio</strong><span>Employee workspace</span></div>
+      </div>
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="nav" aria-label="Workspace">
+        <button class="nav-item active" data-page="overview" title="Overview" aria-label="Overview"><span data-icon="grid"></span>Overview</button>
+        <button class="nav-item" data-page="payments" title="Payments" aria-label="Payments"><span data-icon="wallet"></span>Payments</button>
+        <button class="nav-item" data-page="customers" title="Customers" aria-label="Customers"><span data-icon="users"></span>Customers</button>
+        <button class="nav-item" id="reports-nav" data-page="reports" title="LIC reports" aria-label="LIC reports" hidden><span data-icon="mail"></span>LIC reports</button>
+        <button class="nav-item" id="review-nav" data-page="review" title="Review extracted records" aria-label="Review extracted records" hidden><span data-icon="shield"></span>Review records</button>
+        <button class="nav-item" data-page="schemes" title="Policy schemes" aria-label="Policy schemes"><span data-icon="book"></span>Policy schemes</button>
+      </nav>
+      <div class="nav-label integrations-label">INTEGRATIONS</div>
+      <nav class="nav" aria-label="Integrations">
+        <button class="nav-item" data-page="gmail" title="Gmail connection" aria-label="Gmail connection"><span data-icon="mail"></span>Gmail connection</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="connection-card">
+          <div class="connection-icon" data-icon="shield"></div>
+          <strong id="side-connection-title">Sample workspace</strong>
+          <p id="side-connection-text">Connect Gmail to import payment notifications.</p>
+          <button id="side-connect" class="side-link">Manage connection <span data-icon="arrow"></span></button>
+        </div>
+        <div class="profile">
+          <div class="avatar">LE</div>
+          <div><strong>LIC Employee</strong><span>Personal workspace</span></div>
+        </div>
+        <button class="side-link" id="logout-button" data-action="logout" hidden>Sign out</button>
+      </div>
+    </aside>
+    <div class="main-wrap">
+      <header class="topbar">
+        <button id="menu-toggle" class="icon-button menu-toggle" aria-label="Open navigation"><span data-icon="menu"></span></button>
+        <strong class="mobile-brand">LIC Portfolio</strong>
+        <div class="breadcrumb"><span>Workspace</span><span data-icon="chevron"></span><strong id="crumb">Overview</strong></div>
+        <div class="top-actions">
+          <label class="search-box"><span data-icon="search"></span><input id="global-search" placeholder="Search customers or policies" aria-label="Search customers or policies"><kbd>/</kbd></label>
+          <div class="top-avatar" title="LIC Employee">LE</div>
+        </div>
+      </header>
+      <main id="main-content" class="content" aria-live="polite"></main>
+    </div>
+  </div>
+  <div id="overlay" class="overlay" hidden>
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">
+      <div class="drawer-head"><span>PAYMENT DETAILS</span><button class="icon-button" id="close-drawer" aria-label="Close details"><span data-icon="close"></span></button></div>
+      <div id="drawer-content"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
