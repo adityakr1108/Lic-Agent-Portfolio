@@ -21,6 +21,14 @@ Generate a key with `node -e "console.log(require('node:crypto').randomBytes(32)
 
 ## Deploy
 
+For Cloudflare **Workers Builds** connected to the repository root, set the
+build command to `npm run build` and the deploy command to `npm run deploy`.
+The root build installs the Worker dependencies and builds its assets. The
+deploy command applies remote D1 migrations before deploying the Worker.
+Use the existing Worker project and its D1 binding and secrets. If the
+build root is set to `cloudflare` instead, use `npm ci` for installation,
+`npm run build` for the build and `npm run deploy:ci` for deployment.
+
 Use Node.js 24. From this directory run `npm ci` and `npx wrangler login`. Create a D1 database with `npx wrangler d1 create lic-policy-db` and put its UUID in `wrangler.jsonc`. Run `npm run migrate:remote` and `npm run deploy`. The deployment prints the actual Worker URL. Register that hostname in Google Cloud and set the secrets above.
 
 GitHub Actions also runs migrations, tests and deployment on pushes to main. Configure repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers and D1 permissions. The workflow can manually seed the existing LIC catalog. No sample customer data is returned by the cloud app.

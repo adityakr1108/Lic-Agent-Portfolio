@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
+    "build": "npm ci --prefix cloudflare --no-audit --no-fund && npm --prefix cloudflare run build",
+    "deploy": "npm --prefix cloudflare run deploy:ci",
     "test": "node --test",
     "sync:schemes": "node sync-schemes.js"
   },
