@@ -68,8 +68,10 @@ or response contents. Review the Groq privacy terms before enabling this
 provider for your workspace. The advisor is an
 informational aid; verify every claim and quote against the linked LIC brochure.
 Listed plan rows are cached in Upstash Redis for up to one hour to reduce D1
-reads. The cache contains public LIC catalog data only; customer criteria and
-advisor responses are not cached there.
+reads. Authenticated client and payment GET responses are cached for 30 seconds
+with AES-GCM encryption and per-agent cache keys. Writes are not cached, and
+Redis failures fall back to D1. Advisor criteria and generated responses are
+not cached.
 
 ## Fund NAV scheduler
 

@@ -6,6 +6,7 @@ import { portfolioRoute } from './portfolio.js';
 import { dispatchPortfolioImports, consumePortfolioImport, dispatchPortfolioLinks, consumePortfolioLinks } from './portfolio.js';
 import { runNavTick, navRoute } from './nav.js';
 import { advisorRoute } from './advisor.js';
+import { seal, open } from './vault.js';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
@@ -25,6 +26,38 @@ async function authorized(request, env) {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
+}
+async function portfolioGet(request, env, agent) {
+  const url = new URL(request.url);
+  const privateRead = request.method === 'GET' && /^\/api\/portfolio\/(?:activity|summary|clients)(?:\/|$)/.test(url.pathname);
+  const redisUrl = String(env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+  const redisToken = env.UPSTASH_REDIS_REST_TOKEN;
+  const cacheKey = 'policymitra:portfolio:v1:' + agent + ':' + url.pathname + url.search;
+  if (privateRead && redisUrl && redisToken) {
+    try {
+      const cached = await fetch(redisUrl + '/get/' + encodeURIComponent(cacheKey), {
+        headers: { Authorization: 'Bearer ' + redisToken }, signal: AbortSignal.timeout(2000)
+      });
+      const cipher = cached.ok ? (await cached.json()).result : null;
+      if (typeof cipher === 'string') {
+        const value = JSON.parse(await open(env, cipher, cacheKey));
+        return json(value);
+      }
+    } catch { /* Use D1 when Redis is unavailable or a cached value cannot be opened. */ }
+  }
+  const response = await portfolioRoute(request, env, agent);
+  if (privateRead && redisUrl && redisToken && response.ok) {
+    try {
+      const value = await response.clone().json();
+      const cipher = await seal(env, JSON.stringify(value), cacheKey);
+      await fetch(redisUrl, {
+        method: 'POST', signal: AbortSignal.timeout(2000),
+        headers: { Authorization: 'Bearer ' + redisToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify(['SET', cacheKey, cipher, 'EX', 30])
+      });
+    } catch { /* Cache writes never block a successful D1 response. */ }
+  }
+  return response;
 }
 export default {
   async scheduled(controller, env) {
@@ -59,7 +92,7 @@ export default {
       }
       if (url.pathname === '/api/advisor/recommend') return await advisorRoute(request, env);
       if (url.pathname.startsWith('/api/portfolio/')) {
-        return await portfolioRoute(request, env, await session(request, env));
+        return await portfolioGet(request, env, await session(request, env));
       }
       if (url.pathname.startsWith('/auth/') || url.pathname.startsWith('/api/gmail/')) {
         const response = await gmailRoute(request, env, ctx);
