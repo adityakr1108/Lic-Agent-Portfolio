@@ -390,10 +390,14 @@ function activityTable(rows) {
           : (f.estimatedCommission != null && f.estimatedCommission !== '' ? 'Est. ' : '') + amount(commissionValue);
         return '<article class="activity-card">'
           + '<div class="activity-card-head"><div class="activity-client"><span class="activity-client-label">CLIENT</span><h3>' + value(f.clientName || f.description) + '</h3></div>'
-          + '<div class="activity-card-badges">' + (adjustment ? '<span class="activity-adjustment">Adjustment / reversal</span>' : '') + '<span class="activity-type">' + value(r.type) + '</span></div></div>'
+          + '<div class="activity-card-badges">' + (adjustment ? '<span class="activity-adjustment">Adjustment / reversal</span>' : '')
+          + (r.duplicateReportCount > 1 ? '<span class="activity-duplicates">Matched across ' + esc(r.duplicateReportCount) + ' imports</span>' : '')
+          + '<span class="activity-type">' + value(r.type) + '</span></div></div>'
           + '<div class="activity-card-facts"><div class="activity-fact"><span>Policy number</span><strong class="activity-policy">' + value(f.policyNumber) + '</strong></div>'
           + '<div class="activity-fact"><span>Plan / term</span><strong>' + value(f.planTerm) + '</strong></div>'
-          + '<div class="activity-fact activity-due"><span>Due date / month</span><strong>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</strong></div></div>'
+          + '<div class="activity-fact activity-due"><span>' + (r.type === 'Commission bill' ? 'Bill period' : 'Due date / month') + '</span><strong>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</strong></div>'
+          + (r.type === 'Commission bill' && f.adjustmentDate ? '<div class="activity-fact activity-due"><span>Adjustment date</span><strong>' + value(f.adjustmentDate) + '</strong></div>' : '')
+          + '</div>'
           + '<div class="activity-card-amounts"><div><span>' + (Number(String(premiumValue ?? '').replace(/,/g, '')) < 0 ? 'Premium adjustment' : 'Premium') + '</span><strong>' + amount(premiumValue) + '</strong></div>'
           + '<div><span>' + commissionLabel + '</span><strong>' + commissionText + '</strong></div></div>'
           + '<div class="activity-card-foot"><button class="text-button" data-entry="' + esc(r.id) + '" aria-label="View details for ' + value(f.clientName || f.description) + '">View details ' + icon('arrow') + '</button></div>'
@@ -723,7 +727,7 @@ function advisorText(text) {
       i++;
       const rows = [];
       while (i + 1 < lines.length && /^\|.*\|$/.test(lines[i + 1].trim())) rows.push(cells(lines[++i]));
-      html.push('<div class="advisor-table-wrap"><table class="advisor-table"><thead><tr>' + headers.map(cell => '<th>' + inline(cell) + '</th>').join('') + '</tr></thead><tbody>' + rows.map(row => '<tr>' + headers.map((header, index) => '<td data-label="' + esc(header) + '">' + inline(row[index] || '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+      html.push('<div class="advisor-table-wrap"><table class="advisor-table"><thead><tr>' + headers.map(cell => '<th scope="col">' + inline(cell) + '</th>').join('') + '</tr></thead><tbody>' + rows.map(row => '<tr>' + headers.map((header, index) => '<td data-label="' + esc(header) + '">' + inline(row[index] || '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
       continue;
     }
     if (/^[-*]\s+/.test(line)) { list.push(line.replace(/^[-*]\s+/, '')); continue; }

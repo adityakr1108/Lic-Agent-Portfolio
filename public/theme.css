@@ -79,6 +79,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, tr:focus-visibl
 .activity-client-label, .activity-fact > span, .activity-card-amounts > div > span { display: block; color: #6c818a; font-size: 10px; font-weight: 750; letter-spacing: .8px; text-transform: uppercase; }
 .activity-client h3 { margin: 4px 0 0; color: var(--ink); font-size: 16px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
 .activity-type { flex: 0 0 auto; max-width: 48%; padding: 6px 9px; border: 1px solid #cce6df; border-radius: 999px; background: #edf8f5; color: #17665e; font-size: 11px; font-weight: 650; line-height: 1.25; text-align: center; }
+.activity-duplicates { flex: 0 0 auto; max-width: 100%; padding: 6px 9px; border: 1px solid #d8e3f2; border-radius: 999px; background: #f2f6fc; color: #45617d; font-size: 10px; font-weight: 650; line-height: 1.25; text-align: center; }
 .activity-card-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding: 14px 17px; }
 .activity-fact { min-width: 0; padding: 10px 11px; border-radius: 10px; background: #f5f8f8; }
 .activity-fact strong { display: block; margin-top: 4px; color: #24434e; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -422,8 +423,9 @@ tbody tr:hover { background: #f2f9f7; }
 .advisor-privacy-icon .icon svg, .advisor-result-mark .icon svg { width: 21px; height: 21px; }
 .advisor-privacy strong { display: block; margin: 1px 0 4px; }
 .advisor-privacy p { margin: 0; color: var(--muted); line-height: 1.55; }
-.advisor-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(300px, .9fr); align-items: start; gap: 18px; }
-.advisor-form-card, .advisor-results { padding: 22px; min-width: 0; }
+.advisor-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(300px, .9fr); align-items: start; gap: 18px; min-width: 0; }
+.advisor-layout > *, .advisor-form-card, .advisor-results { padding: 22px; min-width: 0; }
+.advisor-results { container-type: inline-size; }
 .advisor-form-card h2, .advisor-results h2 { margin: 0 0 6px; }
 .advisor-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 18px 0 23px; }
 .advisor-fields label, .advisor-form-card > label { display: grid; gap: 6px; color: var(--ink); font-weight: 650; font-size: 14px; }
@@ -471,8 +473,8 @@ tbody tr:hover { background: #f2f9f7; }
 .advisor-answer p { margin: 0; }
 .advisor-answer ul { padding-left: 22px; }
 .advisor-answer li { margin: 5px 0; }
-.advisor-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
-.advisor-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.advisor-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.advisor-table { width: max(100%, 720px); table-layout: auto; border-collapse: collapse; font-size: 13px; }
 .advisor-table th, .advisor-table td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .advisor-table td { overflow-wrap: anywhere; word-break: break-word; }
 .advisor-table th { color: var(--ink); background: #eef5f4; font-weight: 700; }
@@ -513,12 +515,14 @@ tbody tr:hover { background: #f2f9f7; }
   .advisor-privacy { padding: 14px; }
   .advisor-needs-summary > div { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .advisor-example-grid { grid-template-columns: 1fr; }
+}
+@container (max-width: 680px) {
   .advisor-table-wrap { overflow: visible; border: 0; background: transparent; }
   .advisor-table, .advisor-table tbody, .advisor-table tr, .advisor-table td { display: block; width: 100%; }
   .advisor-table { table-layout: auto; }
   .advisor-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
   .advisor-table tr { margin: 0 0 9px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-  .advisor-table td { display: grid; grid-template-columns: minmax(92px,.38fr) minmax(0,1fr); gap: 10px; border-bottom: 1px solid #edf2f3; }
+  .advisor-table td { display: grid; grid-template-columns: minmax(105px,.38fr) minmax(0,1fr); gap: 10px; border-bottom: 1px solid #edf2f3; overflow-wrap: anywhere; }
   .advisor-table td::before { content: attr(data-label); color: var(--muted); font-size: 11px; font-weight: 700; }
 }
 @media (max-width: 760px) { .compare-panel { padding: 14px; } }

@@ -160,6 +160,7 @@ export async function consumePortfolioLinks(env) {
       hash, row.agent_id, row.id);
   }));
   if (updates.length) await env.DB.batch(updates);
+  if (updates.length) await Promise.all([...new Set(rows.map(row => row.agent_id))].map(agent => invalidatePortfolioCache(env, agent)));
   if (await one(env.DB, 'SELECT 1 AS n FROM portfolio_entries WHERE link_checked=0 LIMIT 1')) {
     await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=? WHERE id=1', Date.now()).run();
     await env.GMAIL_QUEUE.send({ kind: 'portfolio-links' });
@@ -326,9 +327,14 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
       await stmt(env.DB, 'UPDATE portfolio_imports SET cursor=? WHERE agent_id=? AND message_id=? AND generation=?', i + 1, job.agent_id, job.message_id, job.generation).run();
     }
     if (activityChanged) await invalidatePortfolioCache(env, job.agent_id);
-    if (end >= rows.length) await stmt(env.DB, `UPDATE portfolio_imports SET state=?,
-      active_generation=CASE WHEN ? THEN generation ELSE active_generation END WHERE agent_id=? AND message_id=? AND generation=?`,
-      rows.length ? 'done' : 'unrecognized', rows.length ? 1 : 0, job.agent_id, job.message_id, job.generation).run();
+    if (end >= rows.length) {
+      await stmt(env.DB, `UPDATE portfolio_imports SET state=?,
+        active_generation=CASE WHEN ? THEN generation ELSE active_generation END WHERE agent_id=? AND message_id=? AND generation=?`,
+        rows.length ? 'done' : 'unrecognized', rows.length ? 1 : 0, job.agent_id, job.message_id, job.generation).run();
+      // The new generation becomes visible only now. Invalidate once more so
+      // reads cached during the incremental import cannot outlive activation.
+      if (rows.length) await invalidatePortfolioCache(env, job.agent_id);
+    }
     complete = true;
   } finally {
     await stmt(env.DB, 'UPDATE portfolio_imports SET lease_until=? WHERE agent_id=? AND message_id=? AND generation=?', complete ? 0 : Date.now() + 300000, job.agent_id, job.message_id, job.generation).run();
@@ -435,20 +441,72 @@ export async function portfolioRoute(request, env, agent) {
         const adjustment = normalizedDate(f.adjustmentDate);
         const paid = normalizedAmount(f.paidAmount);
         const commission = normalizedAmount(f.commissionAmount);
-        // A policy can legitimately appear in many bills. Deduplicate only when
-        // the transaction fields identify the same commission row across emails.
-        if (policy && period && adjustment && paid && commission) {
+        // A policy can legitimately appear in many bills. Match the transaction
+        // date(s) and amounts, but allow one copy to omit a date/branch column.
+        // The pairwise check below rejects rows whose populated fields conflict.
+        if (policy && (period || adjustment) && paid && commission)
           return JSON.stringify(['commission-detail', policy, period, adjustment,
             String(f.branchCode || '').trim().toUpperCase(), paid, commission]);
-        }
       }
       // Incomplete rows and other report types may legitimately repeat a policy.
       return entry.messageId + ':' + entry.type + ':' + JSON.stringify(stableValue(f));
     };
     const groupedEntries = new Map();
+    const commissionIndex = new Map();
+    const commissionTokens = entry => {
+      if (entry.type !== 'Commission bill') return [];
+      const f = entry.fields || {};
+      const policy = String(f.policyNumber || '').trim().toUpperCase();
+      const paid = normalizedAmount(f.paidAmount), commission = normalizedAmount(f.commissionAmount);
+      if (!policy || !paid || !commission) return [];
+      return [
+        ['bill', normalizedDate(f.reportDueDate)],
+        ['adjustment', normalizedDate(f.adjustmentDate)],
+      ].filter(([, date]) => date).map(([kind, date]) => JSON.stringify([kind, policy, date, paid, commission]));
+    };
+    const commissionDuplicate = (left, right) => {
+      if (left.type !== 'Commission bill' || right.type !== 'Commission bill') return false;
+      const a = left.fields || {}, b = right.fields || {};
+      const policy = value => String(value || '').trim().toUpperCase();
+      const branch = value => String(value || '').trim().toUpperCase();
+      const date = value => normalizedDate(value);
+      const amount = value => normalizedAmount(value);
+      if (!policy(a.policyNumber) || policy(a.policyNumber) !== policy(b.policyNumber)) return false;
+      if (!amount(a.paidAmount) || !amount(a.commissionAmount) || amount(a.paidAmount) !== amount(b.paidAmount) || amount(a.commissionAmount) !== amount(b.commissionAmount)) return false;
+      if (a.branchCode && b.branchCode && branch(a.branchCode) !== branch(b.branchCode)) return false;
+      const aPeriod = date(a.reportDueDate), bPeriod = date(b.reportDueDate);
+      const aAdjustment = date(a.adjustmentDate), bAdjustment = date(b.adjustmentDate);
+      if (aPeriod && bPeriod && aPeriod !== bPeriod) return false;
+      if (aAdjustment && bAdjustment && aAdjustment !== bAdjustment) return false;
+      return Boolean((aPeriod && bPeriod && aPeriod === bPeriod) || (aAdjustment && bAdjustment && aAdjustment === bAdjustment));
+    };
     for (const item of decoded.filter(Boolean)) {
-      const entry = item.entry, key = logicalActivityKey(entry), existing = groupedEntries.get(key);
-      if (!existing) { groupedEntries.set(key, entry); continue; }
+      const entry = item.entry;
+      let key = logicalActivityKey(entry);
+      if (entry.type === 'Commission bill') {
+        const matchingKeys = [...new Set(commissionTokens(entry).flatMap(token => commissionIndex.get(token) || []))];
+        const matchedKey = matchingKeys.find(candidate => commissionDuplicate(groupedEntries.get(candidate), entry));
+        if (matchedKey) key = matchedKey;
+      }
+      const existing = groupedEntries.get(key);
+      if (!existing) {
+        groupedEntries.set(key, entry);
+        for (const token of commissionTokens(entry)) {
+          const keys = commissionIndex.get(token) || [];
+          keys.push(key);
+          commissionIndex.set(token, keys);
+        }
+        continue;
+      }
+      // Keep non-empty details from either copy so a sparse duplicate report
+      // does not erase the more complete transaction record.
+      existing.fields = Object.fromEntries([...new Set([...Object.keys(existing.fields || {}), ...Object.keys(entry.fields || {})])]
+        .map(field => [field, existing.fields?.[field] == null || existing.fields[field] === '' ? entry.fields?.[field] : existing.fields[field]]));
+      if (existing.type === 'Commission bill') for (const token of commissionTokens(entry)) {
+        const keys = commissionIndex.get(token) || [];
+        if (!keys.includes(key)) keys.push(key);
+        commissionIndex.set(token, keys);
+      }
       const commissionOf = value => value?.estimatedCommission ?? value?.commissionAmount;
       const commissionValues = [...new Set([...(existing.fields.commissionVariants || []), commissionOf(existing.fields), commissionOf(entry.fields)]
         .filter(value => value != null && value !== '').map(normalizedAmount))];
