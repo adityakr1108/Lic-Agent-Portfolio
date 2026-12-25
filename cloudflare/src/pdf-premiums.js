@@ -18,6 +18,37 @@ export function pageLines(items) {
 export function extractPremiumData(pages, uin, source) {
   const result = { examples: [], illustrations: [] };
   if (!uin || !pages.map(p => p.lines.join(' ')).join(' ').toUpperCase().includes(uin.toUpperCase())) return result;
+  // Amritbaal publishes separate columns for each death-benefit option.
+  // Keep the illustration's age, sum, term and channel attached to every value.
+  if (/^512N365V\d+$/i.test(uin)) {
+    const lines = pages.flatMap(p => p.lines.map(line => ({ page: p.page, text: clean(line.replaceAll(' | ', ' ')) })));
+    const start = lines.findIndex(l => /SAMPLE ILLUSTRATIVE PREMIUM/i.test(l.text));
+    const stop = lines.findIndex((l, i) => i > start && /PREMIUM CONVERSION FACTORS|SAMPLE BENEFIT ILLUSTRATION/i.test(l.text));
+    if (start >= 0 && stop > start) {
+      const block = lines.slice(start, stop);
+      const context = block.map(l => l.text).join(' ');
+      const age = context.match(/Standard lives aged (\d+) years/i);
+      const term = context.match(/policy term (\d+) years/i);
+      const sum = context.match(/Basic Sum Assured of Rs\.?\s*([\d.]+)\s*Lakh/i);
+      const channel = /Offline sales/i.test(context) ? 'offline' : null;
+      const limited = /Annual Premium.*Option I\s+Option II/i.test(context);
+      const single = /Single Premium.*Option III\s+Option IV/i.test(context);
+      if (age && term && sum && channel && limited && single) {
+        for (const row of block) {
+          const m = row.text.match(/^(\d+|Single Pay)\s+([\d,]+)\s+([\d,]+)$/i);
+          if (!m) continue;
+          const isSingle = /^Single/i.test(m[1]);
+          for (const [i, premium] of [m[2], m[3]].entries()) {
+            result.examples.push({ uin, age: Number(age[1]), term: Number(term[1]),
+              pay: isSingle ? 1 : Number(m[1]), sumAssured: Number(sum[1]) * 100000,
+              frequency: isSingle ? 'single' : 'yearly', premium: number(premium),
+              option: (isSingle ? ['III', 'IV'] : ['I', 'II'])[i],
+              paymentType: isSingle ? 'single' : 'limited', channel, source, page: row.page });
+          }
+        }
+      }
+    }
+  }
   let illustration = null, inIllustration = false;
   for (const [pageIndex, page] of pages.entries()) {
     const lines = page.lines, text = lines.join(' ');

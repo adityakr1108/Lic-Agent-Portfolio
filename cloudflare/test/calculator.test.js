@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { samplePremium, calculatePremium, calculatorPage, selectCalculatorScheme, findPlans, ageFromDob, resolveExactPlan } from '../../public/calculator.js';
+import { samplePremium, calculatePremium, calculatorPage, selectCalculatorScheme, findPlans, ageFromDob, resolveExactPlan,
+  validatePlanningInputs, planningPremium } from '../../public/calculator.js';
 import { tablePremium } from '../../public/premium-tables.js';
 
 test('brochure samples match only the published combinations', () => {
@@ -78,4 +79,20 @@ test('exact plan selection prefers a unique listed version and preserves ambigui
   assert.deepEqual(findPlans('715', records).map(r => r.key), ['catalog:new', 'catalog:old']);
   assert.equal(resolveExactPlan('715', [...records, { id: 'another', planNo: '715', name: 'Another', status: 'Listed' }]), null);
   assert.equal(resolveExactPlan('71', records), null);
+});
+
+test('checks published eligibility and calculates only matching option samples', () => {
+  const rules = { limits: { minAge: { value: 0, basis: '30 days completed' }, maxAge: { value: 13, unit: 'years' },
+    minMaturityAge: { value: 18, unit: 'years' }, maxMaturityAge: { value: 25, unit: 'years' },
+    minTerm: { limited: 10 }, maxTerm: { limited: 25 }, minSum: 200000,
+    sumBands: [{ min: 200000, max: 2400000, step: 25000 }, { above: 2400000, step: 50000 }], payTerms: [5, 6, 7] },
+    modes: [{ key: 'yearly', factor: 1 }, { key: 'month', factor: 0.0861 }] };
+  const input = { age: 5, term: 20, pay: 5, sum: 500000, paymentType: 'limited', option: 'I', channel: 'offline' };
+  assert.deepEqual(validatePlanningInputs(rules, input), []);
+  assert.ok(validatePlanningInputs(rules, { ...input, age: 14, sum: 210000, pay: 4 }).length >= 3);
+  const examples = [{ ...input, sumAssured: 500000, frequency: 'yearly', premium: 99625, source: 'source', page: 10 }];
+  assert.equal(planningPremium(examples, rules, input, 'yearly').base, 99625);
+  assert.equal(planningPremium(examples, rules, input, 'month').base, 8578);
+  assert.equal(planningPremium(examples, rules, { ...input, option: 'II' }, 'yearly'), null);
+  assert.equal(planningPremium(examples, rules, { ...input, sum: 525000 }, 'yearly'), null);
 });

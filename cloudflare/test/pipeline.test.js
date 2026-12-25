@@ -130,7 +130,7 @@ test('previously checked withdrawn plans are reprocessed for brochure extraction
     const details = JSON.parse(db.db.prepare('SELECT details_json FROM plans').get().details_json);
     assert.equal(result.detailError, undefined);
     assert.equal(result.detail, '512N277V03');
-    assert.equal(details.brochureExtractionVersion, 2);
+    assert.equal(details.brochureExtractionVersion, 3);
     assert.equal(details.brochureApplicability, 'historical');
   } finally { globalThis.fetch = originalFetch; db.db.close(); }
 });

@@ -76,7 +76,7 @@ export default {
         const last = Math.max(0, ...sources.map(s => s.last_success_at || 0));
         const records = rows.map(publicPlan);
         const candidates = records.filter(r => r.productUrl || r.inlineDocuments?.length);
-        const brochureProgress = { total: candidates.length, checked: candidates.filter(r => r.brochureExtractionVersion === 2).length,
+        const brochureProgress = { total: candidates.length, checked: candidates.filter(r => r.brochureExtractionVersion >= 3).length,
           extracted: records.filter(r => r.selectedBrochure && (r.brochureProfile?.fields?.length || r.brochureProfile?.sections?.length
             || r.premiumExamples?.length || r.benefitIllustrations?.length)).length };
         return json({ records, brochureProgress, syncedAt: last ? new Date(last).toISOString() : null,

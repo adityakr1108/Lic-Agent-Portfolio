@@ -2,7 +2,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { SOURCES, officialUrl, parseSource, documentLinks, latestDocument, latestBrochure, historicalBrochure, brochureEdition, mergeListings, digest, stableJson } from './source.js';
 import { extractFacts, extractEligibility } from './facts.js';
 import { pageLines, extractPremiumData } from './pdf-premiums.js';
-import { extractBrochureProfile } from './pdf-profile.js';
+import { extractBrochureProfile, extractPlanningRules } from './pdf-profile.js';
 
 const DAY = 86400000;
 const CHUNK = 40;
@@ -149,7 +149,7 @@ async function refreshDetails(db, plan, now) {
     const links = documentLinks(await html(listing.productUrl), listing.productUrl);
     documents = [...links, ...documents.filter(d => !links.some(l => l.url === d.url))];
   }
-  const details = { documents, facts: [], eligibilityFacts: [], brochureExtractionVersion: 2 };
+  const details = { documents, facts: [], eligibilityFacts: [], brochureExtractionVersion: 3 };
   const doc = latestDocument(documents);
   const date = new Date(now).toISOString().slice(0, 10);
   const current = listing.status === 'Listed' ? latestBrochure(documents, date) : undefined;
@@ -176,6 +176,7 @@ async function refreshDetails(db, plan, now) {
     details.premiumExamples = premiums.examples;
     details.benefitIllustrations = premiums.illustrations;
     details.brochureProfile = extractBrochureProfile(brochureData.pages, listing.uin, brochure.url);
+    details.planningRules = extractPlanningRules(brochureData.pages, listing.uin, brochure.url);
   }
   if (policy && !hashes.has(policy.url)) await read(policy.url, false);
   details.documentHashes = [...hashes].sort(([a], [b]) => a.localeCompare(b)).map(([url, sha256]) => ({ url, sha256 }));
@@ -219,7 +220,7 @@ export async function runTick(db, now = Date.now()) {
     await expireMissing(db, now);
     const plan = (await all(db, `SELECT * FROM plans WHERE next_detail_at<=? OR
       (details_checked_at IS NOT NULL AND detail_failures=0
-       AND COALESCE(json_extract(details_json,'$.brochureExtractionVersion'),0)<2
+       AND COALESCE(json_extract(details_json,'$.brochureExtractionVersion'),0)<3
        AND (json_extract(listing_json,'$.productUrl') IS NOT NULL OR json_array_length(listing_json,'$.inlineDocuments')>0))
       ORDER BY next_detail_at,
       CASE status WHEN 'Listed' THEN 0 ELSE 1 END LIMIT 1`, now))[0];
