@@ -235,11 +235,14 @@ async function calculatePlanEstimate(needs, planNo) {
       if (!data) { console.warn('Premium calculator returned an unexpected response for plan ' + code); return null; }
       const amountKeys = ['yearlyPremium', 'halfYearlyPremium', 'quarterlyPremium', 'monthlyPremium', 'singlePremium', 'totalPaidPremium'];
       const hasAmount = amountKeys.some(key => data[key] != null && Number.isFinite(Number(data[key])) && Number(data[key]) >= 0);
+      // LICPremiumCalculator.in reports the selected Term Rider as `isTermRider`
+      // on some plan responses, and as `isTermRiderOpted` on others.
+      const termRiderIncluded = data.isTermRiderOpted === true || data.isTermRider === true;
       if (!hasAmount || (data.age != null && Number(data.age) !== needs.age)
         || (data.term != null && ['714', '715', '720', '721', '733', '736'].includes(code) && Number.isInteger(needs.term) && Number(data.term) !== needs.term)
         || (data.sumAssured != null && Number(data.sumAssured) !== needs.sumAssured)
         || (needs.riders?.adbd && data.isAddbOpted !== true)
-        || (needs.riders?.term && data.isTermRiderOpted !== true)
+        || (needs.riders?.term && !termRiderIncluded)
         || (needs.riders?.pwb && data.isPwbOpted !== true)) {
         console.warn('Premium calculator response did not match inputs for plan ' + code);
         return null;
@@ -254,10 +257,10 @@ async function calculatePlanEstimate(needs, planNo) {
         maturityAmount: amountOrNull('maturityAmount'), bonusAmount: amountOrNull('bonusAmount'), fabAmount: amountOrNull('fabAmount'),
         guaranteedAddition: amountOrNull('guaranteedAddition'), yearlyIncome: amountOrNull('yearlyIncome'), gstIncluded: data.gstIncluded === true,
         proposerAge: data.proposerAge != null && Number.isFinite(Number(data.proposerAge)) ? Number(data.proposerAge) : null,
-        currency: clip(data.currency || 'INR', 8), isTermRider: data.isTermRider === true,
+        currency: clip(data.currency || 'INR', 8), isTermRider: termRiderIncluded,
         isPwbOpted: data.isPwbOpted === true, isAddbOpted: data.isAddbOpted === true,
-        isTermRiderOpted: data.isTermRiderOpted === true,
-        ridersIncluded: { pwb: data.isPwbOpted === true, addb: data.isAddbOpted === true, term: data.isTermRiderOpted === true },
+        isTermRiderOpted: termRiderIncluded,
+        ridersIncluded: { pwb: data.isPwbOpted === true, addb: data.isAddbOpted === true, term: termRiderIncluded },
         notices: Array.isArray(data.notices) ? data.notices.map(value => clip(value, 240)).slice(0, 5) : [],
         calculatedAt: clip(data.calculatedAt, 40), source: pageUrl };
     } catch {
