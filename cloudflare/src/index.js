@@ -5,6 +5,7 @@ import { gmailRoute, gmailState, dispatchGmailJobs, consumeGmailJob, session } f
 import { portfolioRoute } from './portfolio.js';
 import { dispatchPortfolioImports, consumePortfolioImport, dispatchPortfolioLinks, consumePortfolioLinks } from './portfolio.js';
 import { runNavTick, navRoute } from './nav.js';
+import { advisorRoute } from './advisor.js';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
@@ -56,6 +57,7 @@ export default {
         const response = await authRoute(request, env);
         if (response) return response;
       }
+      if (url.pathname === '/api/advisor/recommend') return await advisorRoute(request, env);
       if (url.pathname.startsWith('/api/portfolio/')) {
         return await portfolioRoute(request, env, await session(request, env));
       }

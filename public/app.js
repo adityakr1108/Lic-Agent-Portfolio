@@ -22,7 +22,8 @@ const paths = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
-  book: '<path d="M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v13"/>'
+  book: '<path d="M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v13"/>',
+  spark: '<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z"/><path d="m19 14 1 2.5 2 1-2 1L19 21l-1-2.5-2-1 2-1 1-2.5Z"/>'
 };
 const icon = name => `<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name] || ''}</svg></span>`;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -52,6 +53,7 @@ let schemeCategory = 'All categories';
 let schemeStatus = 'Listed';
 let schemePage = 1;
 let compareIds = [], compareQuery = '', compareScenario = '';
+let advisorInput = { age: '', goal: 'savings', sumAssured: '', term: '', annualBudget: '', mode: 'yearly', benefits: [] }, advisorAnswer = null, advisorBusy = false, advisorError = '';
 let catalogTimer;
 let cloudGmail = null;
 let cloudLoadId = 0;
@@ -661,6 +663,48 @@ function comparePage() {
       ${scenarios.length ? `<label for="compare-scenario">Published premium scenario</label><select id="compare-scenario">${scenarios.map(k => `<option value="${esc(k)}" ${k === compareScenario ? 'selected' : ''}>${esc(scenarioLabel(k))}</option>`).join('')}</select>` : '<p class="detail-copy">No shared published premium scenario is available for these plans.</p>'}
       <p class="detail-copy">A dash means the field was not extracted. Check the linked brochure for conditions and exclusions.</p></section>` : '');
 }
+function advisorText(text) {
+  const lines = String(text || '').split(/\r?\n/), html = [];
+  let list = [];
+  const flush = () => { if (list.length) { html.push('<ul>' + list.map(x => '<li>' + esc(x).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') + '</li>').join('') + '</ul>'); list = []; } };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { flush(); continue; }
+    if (/^[-*]\s+/.test(line)) { list.push(line.replace(/^[-*]\s+/, '')); continue; }
+    flush();
+    const heading = line.match(/^#{1,3}\s+(.+)$/);
+    if (heading) html.push('<h3>' + esc(heading[1]) + '</h3>');
+    else html.push('<p>' + esc(line).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') + '</p>');
+  }
+  flush();
+  return html.join('');
+}
+function clearAdvisorAnswer() {
+  if (!advisorAnswer) return;
+  advisorAnswer = null;
+  const output = document.querySelector('#advisor-output');
+  if (output) output.innerHTML = '<div class="advisor-result-empty"><span class="advisor-result-mark">' + icon('spark') + '</span><strong>Review needs an update</strong><p>Your criteria changed. Run the review again to get an updated summary.</p></div>';
+}
+function advisorPage() {
+  const goalNames = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
+  const benefits = [['guaranteed-benefit','Guaranteed benefits'],['periodic-payout','Periodic payouts'],['lifelong-cover','Lifelong cover'],['child-benefit','Child focused benefits'],['retirement-income','Retirement income'],['low-premium-cover','Lower-cost life cover'],['unit-linked-growth','Unit-linked investment option']];
+  return heading('Plan advisor', 'Describe the customer’s needs and find suitable LIC plans.', '<button class="secondary" data-page="schemes">Browse plans</button>')
+    + `<section class="advisor-privacy"><span class="advisor-privacy-icon">${icon('shield')}</span><div><strong>Private by design</strong><p>Grok receives LIC plan facts and only the age, goal, coverage, budget and benefit preferences entered below. Client names, contact details, policy numbers and IDs are never sent.</p></div></section>
+      <div class="advisor-layout"><section class="panel advisor-form-card"><h2>Client need</h2><p class="detail-copy">Enter general criteria only. Do not type identifying information.</p>
+        <div class="advisor-fields"><label>Entry age (years)<input id="advisor-age" type="number" min="0" max="100" value="${esc(advisorInput.age)}" placeholder="e.g. 32"></label>
+          <label>Primary goal<select id="advisor-goal">${Object.entries(goalNames).map(([value,label]) => `<option value="${value}" ${advisorInput.goal === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+          <label>Desired sum assured (₹), optional<input id="advisor-sum" type="number" min="0" max="1000000000" value="${esc(advisorInput.sumAssured)}" placeholder="e.g. 1000000"></label>
+          <label>Preferred policy term (years), optional<input id="advisor-term" type="number" min="1" max="100" value="${esc(advisorInput.term)}" placeholder="e.g. 20"></label>
+          <label>Annual premium budget (₹), optional<input id="advisor-budget" type="number" min="0" max="1000000000" value="${esc(advisorInput.annualBudget)}" placeholder="e.g. 30000"></label>
+          <label>Premium payment mode<select id="advisor-mode">${[['yearly','Yearly'],['half-yearly','Half-yearly'],['quarterly','Quarterly'],['monthly','Monthly'],['salary deduction','Salary deduction']].map(([v,l]) => `<option value="${v}" ${advisorInput.mode === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <h2 class="advisor-subhead">What matters most?</h2><div class="advisor-benefits">${benefits.map(([value,label]) => `<label><input type="checkbox" data-advisor-benefit="${value}" ${advisorInput.benefits.includes(value) ? 'checked' : ''}>${label}</label>`).join('')}</div>
+        <button class="primary advisor-submit" type="button" data-action="advisor-run" ${advisorBusy ? 'disabled' : ''}>${advisorBusy ? 'Searching plans and reviewing…' : 'Find suitable LIC plans'}</button>
+        ${advisorError ? `<p class="advisor-error" role="alert">${esc(advisorError)}</p>` : ''}
+        <p class="advisor-disclaimer">This is an informational aid, not an LIC quote or financial advice. Verify eligibility, benefits, exclusions and premiums with the linked official brochure and LIC.</p>
+      </section><section class="panel advisor-results"><div class="advisor-result-head"><span class="category-tag">AI plan review</span><h2>Recommendation notes</h2><p class="detail-copy">Trade-offs, possible fit and missing source information appear here.</p></div>
+        <div id="advisor-output">${advisorAnswer ? `<div class="advisor-answer">${advisorText(advisorAnswer.answer)}</div><div class="advisor-sources"><h3>Plans considered and published premiums</h3>${advisorAnswer.plans.map(r => `<article class="advisor-plan-result"><div><strong>${esc(r.planNo || '')} · ${esc(r.name)}</strong><small>${esc(r.category || '')} · ${esc(r.uin || 'UIN not listed')}</small></div>${r.exactPremiums?.length ? `<p class="advisor-premium-note">Exact published sample for these entered details</p>${r.exactPremiums.map(x => `<p>${esc(x.frequency)}: <strong>${money(x.premium)}</strong> · age ${esc(x.age)}, term ${esc(x.term)}, sum assured ${money(x.sumAssured)}</p>`).join('')}` : '<p class="advisor-premium-note">No exact published premium matches all entered details. Other brochure samples are not a quote.</p>'}${(r.sources || []).length ? `<div class="advisor-source-links">${r.sources.slice(0,4).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join('')}</div>` : r.brochure ? `<a href="${esc(r.brochure)}" target="_blank" rel="noopener noreferrer">Open selected sales brochure</a>` : '<span>No selected LIC document is linked in the catalog.</span>'}</article>`).join('')}</div>` : '<div class="advisor-result-empty"><span class="advisor-result-mark">${icon("spark")}</span><strong>Your plan review will appear here</strong><p>Enter the customer’s needs and the advisor will search the current LIC catalog.</p></div>'}</div>
+      </section></div>`;
+}
 function schemesPage() {
   const sync = catalog.sync || {};
   const progress = catalog.brochureProgress;
@@ -872,7 +916,7 @@ function render() {
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
   if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
   if (state.cloud && !state.connected && ['payments', 'customers'].includes(page)) page = 'profile';
-  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', compare: 'Compare plans', calculator: 'Premium calculator', fundnav: 'Fund NAV', search: 'Search' };
+  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', compare: 'Compare plans', advisor: 'Plan advisor', calculator: 'Premium calculator', fundnav: 'Fund NAV', search: 'Search' };
   document.querySelector('#crumb').textContent = titles[page];
   document.querySelectorAll('.nav-item').forEach(b => {
     b.classList.toggle('active', b.dataset.page === page);
@@ -883,7 +927,7 @@ function render() {
   const badge = state.registered ? state.registered[0].toUpperCase() : 'LE';
   document.querySelector('.profile-button .avatar').textContent = badge;
   document.querySelector('.top-avatar').textContent = badge;
-  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, compare: comparePage, calculator: () => calculatorPage(catalog.records), fundnav: fundNavPage, search: searchPage })[page]();
+  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, compare: comparePage, advisor: advisorPage, calculator: () => calculatorPage(catalog.records), fundnav: fundNavPage, search: searchPage })[page]();
   maybeShowWelcomeGuide();
   if (searchFocus) {
     const input = document.getElementById(searchFocus.id);
@@ -996,6 +1040,15 @@ document.addEventListener('click', async e => {
   const row = e.target.closest('[data-payment]');
   if (row) { openPayment(row.dataset.payment); return; }
   const action = e.target.closest('[data-action]')?.dataset.action;
+  if (action === 'advisor-run') {
+    const age = advisorInput.age.trim() === '' ? NaN : Number(advisorInput.age);
+    if (!Number.isInteger(age) || age < 0 || age > 100) { advisorError = 'Enter an entry age from 0 to 100 years.'; render(); return; }
+    advisorBusy = true; advisorError = ''; advisorAnswer = null; render();
+    try { advisorAnswer = await api('/api/advisor/recommend', advisorInput); }
+    catch (error) { advisorError = error.message; }
+    finally { advisorBusy = false; render(); }
+    return;
+  }
   if (action === 'guide-dismiss') { closeWelcomeGuide(); return; }
   if (action === 'guide-open') {
     const guide = document.querySelector('#welcome-guide');
@@ -1131,6 +1184,11 @@ document.addEventListener('submit', async e => {
   }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'advisor-age') advisorInput.age = e.target.value;
+  if (e.target.id === 'advisor-sum') advisorInput.sumAssured = e.target.value;
+  if (e.target.id === 'advisor-term') advisorInput.term = e.target.value;
+  if (e.target.id === 'advisor-budget') advisorInput.annualBudget = e.target.value;
+  if (['advisor-age', 'advisor-sum', 'advisor-term', 'advisor-budget'].includes(e.target.id)) { clearAdvisorAnswer(); advisorError = ''; }
   if (e.target.id === 'compare-search') {
     compareQuery = e.target.value;
     document.querySelector('#compare-matches').innerHTML = compareMatchesHtml();
@@ -1156,6 +1214,15 @@ document.addEventListener('input', e => {
   if (e.target.id === 'scheme-search') {
     schemeSearch = e.target.value; schemePage = 1;
     document.querySelector('#scheme-results').innerHTML = schemeResults();
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'advisor-goal') { advisorInput.goal = e.target.value; clearAdvisorAnswer(); advisorError = ''; }
+  if (e.target.id === 'advisor-mode') { advisorInput.mode = e.target.value; clearAdvisorAnswer(); advisorError = ''; }
+  if (e.target.matches('[data-advisor-benefit]')) {
+    const benefit = e.target.dataset.advisorBenefit;
+    advisorInput.benefits = e.target.checked ? [...new Set([...advisorInput.benefits, benefit])] : advisorInput.benefits.filter(value => value !== benefit);
+    clearAdvisorAnswer(); advisorError = '';
   }
 });
 searchInput.addEventListener('input', () => {

@@ -18,6 +18,7 @@ The Worker serves the agent application and uses D1 for accounts, encrypted Gmai
    - `GOOGLE_REDIRECT_URI=https://policymitra.adityakr1108.tech/auth/google/callback`
    - `RESEND_API_KEY`
    - `GMAIL_ENCRYPTION_KEY`, a base64-encoded random 32-byte key
+   - `XAI_API_KEY`, an xAI API key used only by the private Plan advisor Worker endpoint. Add it with `npx wrangler secret put XAI_API_KEY`; never add the real key to `.dev.vars.example`, source control, or browser code.
 5. Signup verifies ownership of the entered email by a ten-minute OTP. The entered agent ID and mobile number are self-declared. No LIC registry or mobile verification service is connected.
 
 Generate a key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Back it up securely. Changing it makes existing encrypted data unreadable without migration.
@@ -56,6 +57,15 @@ Review `/privacy.html` and add the operator's identity and contact details befor
 Optional private OCR is in `../ocr`. Deploy the container behind a trusted HTTPS proxy on approved infrastructure. Set `OCR_SERVICE_URL` and `OCR_SERVICE_TOKEN` as Worker secrets and `OCR_TOKEN` on the container. Each agent must opt in. Scanned reports already imported need an administrator-controlled reprocessing procedure. The container uses Poppler and Tesseract, with a ten-page English limit.
 
 Review the [Google Workspace user data policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) and [restricted-scope requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification). External apps in Testing may receive refresh tokens that expire after seven days.
+
+The optional Plan advisor searches the listed LIC catalog and sends xAI a
+shortlist of extracted plan facts plus the age, goal, desired sum assured,
+term, payment mode, budget and benefit preferences entered on that screen. It does not read or
+send saved client portfolios, client names, contact details, policy numbers or
+client IDs. The response is not saved in D1. The Worker requests `store: false`
+from xAI and does not log request or response contents. Review the xAI privacy
+terms before enabling this provider for your workspace. The advisor is an
+informational aid; verify every claim and quote against the linked LIC brochure.
 
 ## Fund NAV scheduler
 
