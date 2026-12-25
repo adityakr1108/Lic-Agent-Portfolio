@@ -4,15 +4,18 @@ The Worker serves the agent application and uses D1 for accounts, encrypted Gmai
 
 ## Account setup
 
-1. Configure a Google Cloud OAuth **Web application** client with both redirect URIs on the deployed hostname:
-   - `https://YOUR_HOST/auth/signin/callback` for Google-only sign-in
-   - `https://YOUR_HOST/auth/google/callback` for the separate Gmail connection
-   - The production hostname is `agentfolio.adityakr1108.tech`. Open the app at that hostname.
+1. Configure a Google Cloud OAuth **Web application** client with these exact authorized redirect URIs:
+   - `https://policymitra.adityakr1108.tech/auth/signin/callback` for Google-only sign-in
+   - `https://policymitra.adityakr1108.tech/auth/google/callback` for the separate Gmail connection
+   - `http://localhost:8787/auth/signin/callback` for local Google-only sign-in
+   - `http://localhost:8787/auth/google/callback` for local Gmail connection
+   - The production hostname is `policymitra.adityakr1108.tech`. Open the app at `https://policymitra.adityakr1108.tech/`.
 2. Enable the Gmail API and configure the consent screen. In Testing, add each test user. Gmail linking requests `gmail.readonly`. Sign-in requests `openid email`. Google may require restricted-scope verification and a security assessment for production.
 3. Verify `adityakr1108.tech` with Resend and configure its required DNS records. OTP emails are sent from `no-reply@adityakr1108.tech` through Resend. Create a restricted sending API key.
 4. Set Worker secrets using `npx wrangler secret put NAME` from this directory. Keep them out of Git:
    - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
-   - `GOOGLE_SIGNIN_REDIRECT_URI`, `GOOGLE_REDIRECT_URI` with the exact URLs above
+   - `GOOGLE_SIGNIN_REDIRECT_URI=https://policymitra.adityakr1108.tech/auth/signin/callback`
+   - `GOOGLE_REDIRECT_URI=https://policymitra.adityakr1108.tech/auth/google/callback`
    - `RESEND_API_KEY`
    - `GMAIL_ENCRYPTION_KEY`, a base64-encoded random 32-byte key
 5. Signup verifies ownership of the entered email by a ten-minute OTP. The entered agent ID and mobile number are self-declared. No LIC registry or mobile verification service is connected.
@@ -38,7 +41,7 @@ root directory as `/`, build command as `npm run build` and deploy command as
 backend if the default Wrangler command is used. The deploy script applies
 D1 migrations. No sample customer data is returned by the cloud app.
 
-For local development copy `.dev.vars.example` to `.dev.vars`, add the secrets and register `http://localhost:8787/auth/signin/callback` and `http://localhost:8787/auth/google/callback` in Google Cloud. Run `npm run migrate:local` then `npm run dev`. Never commit `.dev.vars`.
+For local development copy `.dev.vars.example` to `.dev.vars`, add the local secrets and register the two localhost redirect URIs above in Google Cloud. Run `npm run migrate:local` then `npm run dev`. Never commit `.dev.vars`.
 
 ## Schedule
 

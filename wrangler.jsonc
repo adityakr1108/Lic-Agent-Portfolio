@@ -2,7 +2,7 @@
   "name": "lic-policy-portfolio",
   "main": "cloudflare/src/index.js",
   "compatibility_date": "2026-12-24",
-  "routes": [{ "pattern": "agentfolio.adityakr1108.tech", "custom_domain": true }],
+  "routes": [{ "pattern": "policymitra.adityakr1108.tech", "custom_domain": true }],
   "secrets": {
     "required": [
       "GMAIL_ENCRYPTION_KEY",
