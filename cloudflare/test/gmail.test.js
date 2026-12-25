@@ -8,6 +8,7 @@ import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, 
 import { pdfLines, tableRows } from '../src/report-tables.js';
 import { authRoute, appSession } from '../src/auth.js';
 import { scheduledWork } from '../src/scheduler.js';
+import { SOURCES } from '../src/source.js';
 import { seal } from '../src/vault.js';
 
 class D1 {
@@ -260,6 +261,23 @@ test('scheduler starts policy cycles on the last UTC day and gates Gmail cycles'
     assert.equal(state.policy_month, '2027-01');
     assert.equal(state.policy_active, 1);
     assert.equal(state.gmail_cycle, cycle);
+  } finally { globalThis.fetch = original; db.db.close(); }
+});
+test('brochure upgrades continue between monthly policy cycles', async () => {
+  const db = new D1(), original = globalThis.fetch;
+  db.db.exec(readFileSync(new URL('../migrations/0001_catalog.sql', import.meta.url), 'utf8'));
+  const now = Date.parse('2027-01-30T12:00:00Z');
+  for (const source of SOURCES) db.db.prepare('INSERT INTO sources(source_key,last_success_at,next_check_at) VALUES(?,?,?)')
+    .run(source.key, now, now + 86400000);
+  const listing = { id: '512N277V03', uin: '512N277V03', status: 'Listed', productUrl: 'https://licindia.in/web/guest/test' };
+  db.db.prepare(`INSERT INTO plans(id,name,category,status,listing_json,listing_hash,first_seen_at,last_seen_at,details_checked_at,next_detail_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`).run(listing.id, 'Test', 'Endowment', 'Listed', JSON.stringify(listing), 'old', now, now, now - 1000, now + 86400000);
+  globalThis.fetch = async () => new Response('<main>No brochure available</main>');
+  try {
+    await scheduledWork({ DB: db }, now);
+    const row = db.db.prepare('SELECT details_json FROM plans').get();
+    assert.equal(JSON.parse(row.details_json).brochureExtractionVersion, 2);
+    assert.equal(db.db.prepare('SELECT policy_active FROM scheduler_state').get().policy_active, 0);
   } finally { globalThis.fetch = original; db.db.close(); }
 });
 test('email OTP registration and Google-only sign-in', async () => {

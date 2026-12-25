@@ -19,10 +19,15 @@ export async function scheduledWork(env, now = Date.now()) {
       WHERE id=1 AND (policy_month IS NULL OR policy_month<>?) AND policy_active=0`, month, now, month);
   }
   let state = await one(db, 'SELECT * FROM scheduler_state WHERE id=1');
-  // Populate a new or partially initialized catalog before the next monthly cycle.
+  // Continue initial imports and extraction upgrades between monthly cycles.
   if (policyTick && !state.policy_active) {
     const initialized = await one(db, 'SELECT COUNT(*) AS n FROM sources WHERE last_success_at IS NOT NULL');
-    if (initialized.n < SOURCES.length) await runTick(db, now);
+    const pendingUpgrade = await one(db, `SELECT COUNT(*) AS n FROM plans WHERE
+      (next_detail_at<=? AND COALESCE(json_extract(details_json,'$.brochureExtractionVersion'),0)<2) OR
+      (details_checked_at IS NOT NULL AND detail_failures=0
+       AND COALESCE(json_extract(details_json,'$.brochureExtractionVersion'),0)<2
+       AND (json_extract(listing_json,'$.productUrl') IS NOT NULL OR json_array_length(listing_json,'$.inlineDocuments')>0))`, now);
+    if (initialized.n < SOURCES.length || pendingUpgrade.n) await runTick(db, now);
   }
   if (policyTick && state.policy_active) {
     if (!state.policy_initialized) {
