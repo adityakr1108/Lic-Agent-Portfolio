@@ -129,6 +129,10 @@ const externalCalculatorRiders = {
   '714': ['adbd', 'term', 'pwb'], '715': ['adbd', 'term'], '720': ['adbd', 'term'], '721': ['adbd', 'term'],
   '733': ['adbd', 'term'], '736': ['adbd', 'term', 'pwb'], '745': ['adbd', 'term', 'pwb'], '883': ['adbd', 'term']
 };
+const externalCalculatorTerms = {
+  '714': { min: 12, max: 35 }, '715': { min: 15, max: 35 }, '720': { allowed: [20] },
+  '721': { allowed: [25] }, '733': { min: 13, max: 25 }, '736': { allowed: [16, 21, 25] }
+};
 
 async function calculatePlanEstimate(needs, planNo) {
   const code = String(planNo || '').replace(/\D/g, '');
@@ -167,6 +171,19 @@ async function calculatePlanEstimate(needs, planNo) {
         if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
         console.warn('Premium calculator session tokens were not found for plan ' + code);
         return null;
+      }
+
+      // Validate against the provider's current term choices when its form
+      // exposes a term selector. Static server rules remain the fallback if
+      // the provider changes its markup.
+      if (['714', '715', '720', '721', '733', '736'].includes(code)) {
+        const termSelect = [...html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)]
+          .find(([, opening]) => attr('<select ' + opening + '>', 'name') === 'term');
+        const allowedTerms = termSelect ? [...termSelect[2].matchAll(/<option\b[^>]*value=["']([^"']+)["'][^>]*>/gi)]
+          .map(([, value]) => Number(value)).filter(value => Number.isInteger(value) && value > 0) : [];
+        if (allowedTerms.length && !allowedTerms.includes(needs.term)) {
+          return { validationError: 'Plan ' + code + ' does not offer a ' + needs.term + '-year term. Choose one of the supported terms: ' + allowedTerms.join(', ') + ' years.' };
+        }
       }
 
       const formFields = { _token: csrfToken, age: String(needs.age), sa: String(needs.sumAssured) };
@@ -294,10 +311,16 @@ export async function premiumCalculatorRoute(request, env) {
     term: input.riders?.term === true,
     pwb: input.riders?.pwb === true
   };
+  const termRule = externalCalculatorTerms[planCode];
+  const invalidTerm = termRule && (!Number.isInteger(term)
+    || (termRule.allowed ? !termRule.allowed.includes(term) : term < termRule.min || term > termRule.max));
   const unsupportedRider = Object.entries(riders).some(([key, enabled]) => enabled && !externalCalculatorRiders[planCode]?.includes(key));
+  if (termRule && invalidTerm) {
+    const allowed = termRule.allowed ? termRule.allowed.join(', ') + ' years' : termRule.min + ' to ' + termRule.max + ' years';
+    return reply({ error: 'Plan ' + planCode + ' accepts policy terms of ' + allowed + '. Enter a supported term.' }, 400);
+  }
   if (!externalCalculatorPlans[planCode] || !Number.isInteger(age) || age < 0 || age > 100
     || !Number.isFinite(sumAssured) || sumAssured <= 0 || sumAssured > 1000000000
-    || (['714', '715', '720', '721', '733', '736'].includes(planCode) && (!Number.isInteger(term) || term < 1 || term > 100))
     || (planCode === '745' && ![15, 20, 25, 30].includes(calculatorPeriod))
     || (planCode === '883' && (!Number.isInteger(calculatorPeriod) || calculatorPeriod < 7 || calculatorPeriod > 17))
     || unsupportedRider || (riders.pwb && (!Number.isInteger(proposerAge) || proposerAge < 18 || proposerAge > 100))) {
