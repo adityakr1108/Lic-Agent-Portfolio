@@ -726,7 +726,7 @@ function advisorText(text) {
       i++;
       const rows = [];
       while (i + 1 < lines.length && /^\|.*\|$/.test(lines[i + 1].trim())) rows.push(cells(lines[++i]));
-      html.push('<div class="advisor-table-wrap"><table class="advisor-table"><thead><tr>' + headers.map(cell => '<th>' + inline(cell) + '</th>').join('') + '</tr></thead><tbody>' + rows.map(row => '<tr>' + headers.map((_, index) => '<td>' + inline(row[index] || '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+      html.push('<div class="advisor-table-wrap"><table class="advisor-table"><thead><tr>' + headers.map(cell => '<th>' + inline(cell) + '</th>').join('') + '</tr></thead><tbody>' + rows.map(row => '<tr>' + headers.map((header, index) => '<td data-label="' + esc(header) + '">' + inline(row[index] || '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
       continue;
     }
     if (/^[-*]\s+/.test(line)) { list.push(line.replace(/^[-*]\s+/, '')); continue; }
@@ -737,6 +737,45 @@ function advisorText(text) {
   }
   flush();
   return html.join('');
+}
+function advisorNeedsSummary(needs) {
+  if (!needs) return '';
+  const goals = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
+  const labels = [['Entry age', `${needs.age} years`], ['Goal', goals[needs.goal] || needs.goal],
+    ['Sum assured', needs.sumAssured ? money(needs.sumAssured) : 'Not specified'], ['Policy term', needs.term ? `${needs.term} years` : 'Not specified'],
+    ['Annual budget', needs.annualBudget ? money(needs.annualBudget) : 'Not specified'], ['Payment mode', needs.mode || 'Not specified']];
+  return '<section class="advisor-needs-summary"><h3>Request reviewed</h3><div>' + labels.map(([label, value]) =>
+    '<div><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></div>').join('') + '</div>'
+    + (needs.benefits?.length ? '<p>Priorities: ' + needs.benefits.map(esc).join(' · ') + '</p>' : '') + '</section>';
+}
+function advisorSourceLink(source, label, page) {
+  try {
+    const url = new URL(source);
+    if (url.protocol !== 'https:' || !(url.hostname === 'licindia.in' || url.hostname.endsWith('.licindia.in'))) return '';
+    if (page) url.hash = 'page=' + Number(page);
+    return '<a href="' + esc(url.href) + '" target="_blank" rel="noopener noreferrer">' + esc(label) + '</a>';
+  } catch { return ''; }
+}
+function advisorPremiumEvidence(plan) {
+  if (plan.exactPremiums?.length) return '<div class="advisor-premium-evidence is-exact"><div><strong>Exact published match</strong><span>Matches the entered age, term, sum assured and mode</span></div>'
+    + plan.exactPremiums.map(example => '<article><div><span>' + esc(example.frequency) + ' premium</span><strong>' + money(example.premium) + '</strong></div>'
+      + '<small>Age ' + esc(example.age) + ' · term ' + esc(example.term) + ' years · pay term ' + esc(example.payTerm ?? '—') + ' · sum assured ' + money(example.sumAssured) + '</small>'
+      + advisorSourceLink(example.source, 'View published source', example.page) + '</article>').join('') + '</div>';
+  const examples = (plan.samplePremiums || []).slice(0, 3);
+  return '<div class="advisor-premium-evidence"><div><strong>No exact published premium match</strong><span>Examples below are different scenarios, not a quote.</span></div>'
+    + (examples.length ? '<div class="advisor-example-grid">' + examples.map(example => '<article><strong>' + money(example.premium) + '</strong>'
+      + '<span>' + esc(example.frequency || 'Mode not stated') + '</span><small>Age ' + esc(example.age ?? '—') + ' · term ' + esc(example.term ?? '—') + ' · pay term ' + esc(example.payTerm ?? '—')
+      + '<br>Sum assured ' + (example.sumAssured ? money(example.sumAssured) : '—') + '</small>'
+      + advisorSourceLink(example.source, 'Brochure source', example.page) + '</article>').join('') + '</div>'
+      : '<p>No extracted premium example is available for this plan. Use the Premium calculator only if it finds a verified matching rate.</p>') + '</div>';
+}
+function advisorPlanCards(plans) {
+  const card = (plan, index) => '<article class="advisor-plan-result"><div class="advisor-plan-title"><span>Catalog match ' + (index + 1) + '</span><strong>' + esc(plan.planNo || '') + ' · ' + esc(plan.name) + '</strong><small>' + esc(plan.category || '') + ' · ' + esc(plan.uin || 'UIN not listed') + '</small></div>'
+    + advisorPremiumEvidence(plan) + ((plan.sources || []).length ? '<div class="advisor-source-links">' + plan.sources.slice(0, 3).map(source => advisorSourceLink(source.url, source.label)).join('') + '</div>' : plan.brochure ? '<div class="advisor-source-links">' + advisorSourceLink(plan.brochure, 'Open selected LIC sales brochure') + '</div>' : '<p class="advisor-premium-note">No official LIC document is linked for this catalog record.</p>') + '</article>';
+  const top = plans.slice(0, 3).map(card).join('');
+  const more = plans.slice(3);
+  return '<section class="advisor-sources"><h3>Premium evidence and official sources</h3><p class="advisor-premium-note">The premium calculator uses exact published matches only. No AI-generated or interpolated premium is treated as a quote.</p>'
+    + top + (more.length ? '<details class="advisor-more-plans"><summary>Show ' + more.length + ' other catalog matches</summary>' + more.map((plan, i) => card(plan, i + 3)).join('') + '</details>' : '') + '</section>';
 }
 function clearAdvisorAnswer() {
   if (!advisorAnswer) return;
@@ -761,7 +800,7 @@ function advisorPage() {
         ${advisorError ? `<p class="advisor-error" role="alert">${esc(advisorError)}</p>` : ''}
         <p class="advisor-disclaimer">This is an informational aid, not an LIC quote or financial advice. Verify eligibility, benefits, exclusions and premiums with the linked official brochure and LIC.</p>
       </section><section class="panel advisor-results"><div class="advisor-result-head"><span class="category-tag">AI plan review</span><h2>Recommendation notes</h2><p class="detail-copy">Trade-offs, possible fit and missing source information appear here.</p></div>
-        <div id="advisor-output">${advisorAnswer ? `<div class="advisor-answer">${advisorText(advisorAnswer.answer)}</div><div class="advisor-sources"><h3>Plans considered and published premiums</h3>${advisorAnswer.plans.map(r => `<article class="advisor-plan-result"><div><strong>${esc(r.planNo || '')} · ${esc(r.name)}</strong><small>${esc(r.category || '')} · ${esc(r.uin || 'UIN not listed')}</small></div>${r.exactPremiums?.length ? `<p class="advisor-premium-note">Exact published sample for these entered details</p>${r.exactPremiums.map(x => `<p>${esc(x.frequency)}: <strong>${money(x.premium)}</strong> · age ${esc(x.age)}, term ${esc(x.term)}, sum assured ${money(x.sumAssured)}</p>`).join('')}` : '<p class="advisor-premium-note">No exact published premium matches all entered details. Other brochure samples are not a quote.</p>'}${(r.sources || []).length ? `<div class="advisor-source-links">${r.sources.slice(0,4).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join('')}</div>` : r.brochure ? `<a href="${esc(r.brochure)}" target="_blank" rel="noopener noreferrer">Open selected sales brochure</a>` : '<span>No selected LIC document is linked in the catalog.</span>'}</article>`).join('')}</div>` : '<div class="advisor-result-empty"><span class="advisor-result-mark">✦</span><strong>Your plan review will appear here</strong><p>Enter the customer’s needs and the advisor will search the current LIC catalog.</p></div>'}</div>
+        <div id="advisor-output">${advisorAnswer ? advisorNeedsSummary(advisorAnswer.needs) + `<div class="advisor-answer">${advisorText(advisorAnswer.answer)}</div>` + advisorPlanCards(advisorAnswer.plans || []) : '<div class="advisor-result-empty"><span class="advisor-result-mark">✦</span><strong>Your plan review will appear here</strong><p>Enter the customer’s needs and the advisor will search the current LIC catalog.</p></div>'}</div>
       </section></div>`;
 }
 function schemesPage() {
