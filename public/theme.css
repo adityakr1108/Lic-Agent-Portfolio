@@ -73,6 +73,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, tr:focus-visibl
 .activity-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: #fff; box-shadow: 0 2px 8px #183c4808; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
 .activity-card:hover { border-color: #a8cbc5; box-shadow: 0 7px 20px #183c4810; transform: translateY(-1px); }
 .activity-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 17px 14px; border-bottom: 1px solid #edf2f3; }
+.activity-card-badges { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.activity-adjustment { flex: 0 0 auto; padding: 6px 9px; border: 1px solid #f0d6a8; border-radius: 999px; background: #fff7e8; color: #895b14; font-size: 10px; font-weight: 700; line-height: 1.25; text-align: center; }
 .activity-client { min-width: 0; }
 .activity-client-label, .activity-fact > span, .activity-card-amounts > div > span { display: block; color: #6c818a; font-size: 10px; font-weight: 750; letter-spacing: .8px; text-transform: uppercase; }
 .activity-client h3 { margin: 4px 0 0; color: var(--ink); font-size: 16px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }

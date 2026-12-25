@@ -444,12 +444,18 @@ export async function portfolioRoute(request, env, agent) {
       return Number.isFinite(parsed) ? parsed : null;
     };
     const missingLast = (a, b, direction) => a == null ? (b == null ? 0 : 1) : b == null ? -1 : direction * (a - b);
+    const comparePremium = (left, right, direction) => {
+      const a = amountValue(left), b = amountValue(right);
+      if (a == null || b == null) return missingLast(a, b, direction);
+      if ((a < 0) !== (b < 0)) return a < 0 ? 1 : -1;
+      return direction * (Math.abs(a) - Math.abs(b));
+    };
     if (sort === 'name-asc' || sort === 'name-desc') {
       const direction = sort === 'name-asc' ? 1 : -1;
       entries.sort((a, b) => compareText(a.fields.clientName || a.fields.description, b.fields.clientName || b.fields.description, direction) || b.receivedAt - a.receivedAt);
     } else if (sort === 'premium-asc' || sort === 'premium-desc') {
       const direction = sort === 'premium-asc' ? 1 : -1;
-      entries.sort((a, b) => missingLast(amountValue(a.fields.paidAmount ?? a.fields.premiumAmount), amountValue(b.fields.paidAmount ?? b.fields.premiumAmount), direction) || b.receivedAt - a.receivedAt);
+      entries.sort((a, b) => comparePremium(a.fields.paidAmount ?? a.fields.premiumAmount, b.fields.paidAmount ?? b.fields.premiumAmount, direction) || b.receivedAt - a.receivedAt);
     } else if (sort === 'due-asc' || sort === 'due-desc') {
       const direction = sort === 'due-asc' ? 1 : -1;
       entries.sort((a, b) => missingLast(dateValue(a.fields.reportDueDate || a.fields.dueDate || a.fields.dueMonth), dateValue(b.fields.reportDueDate || b.fields.dueDate || b.fields.dueMonth), direction) || b.receivedAt - a.receivedAt);
