@@ -416,6 +416,11 @@ export async function portfolioRoute(request, env, agent) {
       const number = Number(raw.replace(/[^\d.-]/g, ''));
       return Number.isFinite(number) ? String(number) : raw.toLowerCase();
     };
+    const normalizedDate = value => {
+      const raw = String(value ?? '').trim();
+      const match = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+      return match ? `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}` : raw.toLowerCase();
+    };
     const logicalActivityKey = entry => {
       const f = entry.fields || {};
       const policy = String(f.policyNumber || '').trim().toUpperCase();
@@ -425,7 +430,19 @@ export async function portfolioRoute(request, env, agent) {
           String(f.frequency || '').trim().toLowerCase(), period, normalizedAmount(f.premiumAmount),
           String(f.dueCount || '').trim(), normalizedAmount(f.totalPremium)]);
       }
-      // Other report types may legitimately repeat a policy across reporting periods.
+      if (entry.type === 'Commission bill') {
+        const period = normalizedDate(f.reportDueDate);
+        const adjustment = normalizedDate(f.adjustmentDate);
+        const paid = normalizedAmount(f.paidAmount);
+        const commission = normalizedAmount(f.commissionAmount);
+        // A policy can legitimately appear in many bills. Deduplicate only when
+        // the transaction fields identify the same commission row across emails.
+        if (policy && period && adjustment && paid && commission) {
+          return JSON.stringify(['commission-detail', policy, period, adjustment,
+            String(f.branchCode || '').trim().toUpperCase(), paid, commission]);
+        }
+      }
+      // Incomplete rows and other report types may legitimately repeat a policy.
       return entry.messageId + ':' + entry.type + ':' + JSON.stringify(stableValue(f));
     };
     const groupedEntries = new Map();
