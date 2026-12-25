@@ -758,17 +758,21 @@ function advisorSourceLink(source, label, page) {
   } catch { return ''; }
 }
 function advisorPremiumEvidence(plan) {
-  if (plan.exactPremiums?.length) return '<div class="advisor-premium-evidence is-exact"><div><strong>Exact published match</strong><span>Matches the entered age, term, sum assured and mode</span></div>'
-    + plan.exactPremiums.map(example => '<article><div><span>' + esc(example.frequency) + ' premium</span><strong>' + money(example.premium) + '</strong></div>'
-      + '<small>Age ' + esc(example.age) + ' · term ' + esc(example.term) + ' years · pay term ' + esc(example.payTerm ?? '—') + ' · sum assured ' + money(example.sumAssured) + '</small>'
-      + advisorSourceLink(example.source, 'View published source', example.page) + '</article>').join('') + '</div>';
-  const examples = (plan.samplePremiums || []).slice(0, 3);
-  return '<div class="advisor-premium-evidence"><div><strong>No exact published premium match</strong><span>Examples below are different scenarios, not a quote.</span></div>'
-    + (examples.length ? '<div class="advisor-example-grid">' + examples.map(example => '<article><strong>' + money(example.premium) + '</strong>'
-      + '<span>' + esc(example.frequency || 'Mode not stated') + '</span><small>Age ' + esc(example.age ?? '—') + ' · term ' + esc(example.term ?? '—') + ' · pay term ' + esc(example.payTerm ?? '—')
-      + '<br>Sum assured ' + (example.sumAssured ? money(example.sumAssured) : '—') + '</small>'
-      + advisorSourceLink(example.source, 'Brochure source', example.page) + '</article>').join('') + '</div>'
-      : '<p>No extracted premium example is available for this plan. Use the Premium calculator only if it finds a verified matching rate.</p>') + '</div>';
+  const modes = plan.modePremiums || [];
+  const hasExact = modes.some(mode => mode.status === 'exact' && Number.isFinite(Number(mode.premium)));
+  return '<div class="advisor-premium-evidence' + (hasExact ? ' is-exact' : '') + '"><div><strong>'
+    + (hasExact ? 'Published premium by payment mode' : 'Exact premium not available')
+    + '</strong><span>' + (hasExact ? 'Shown only for brochure examples matching the entered age, term and sum assured.' : 'No verified brochure figure matches all entered details. Ask LIC for a quote.') + '</span></div>'
+    + '<div class="advisor-mode-grid">' + ['yearly', 'half-yearly', 'quarterly', 'monthly'].map(frequency => {
+      const item = modes.find(mode => mode.frequency === frequency);
+      const label = { yearly: 'Yearly', 'half-yearly': 'Half-yearly', quarterly: 'Quarterly', monthly: 'Monthly' }[frequency];
+      const amount = item?.status === 'exact' && Number.isFinite(Number(item.premium)) ? money(item.premium) : 'Not published';
+      return '<article><span>' + label + '</span><strong>' + amount + '</strong>'
+        + (item?.payTerm ? '<small>Pay term: ' + esc(item.payTerm) + ' years</small>' : '')
+        + (item?.status === 'ambiguous' ? '<small>Multiple matching examples; verify in brochure</small>' : '')
+        + advisorSourceLink(item?.source, 'Source', item?.page) + '</article>';
+    }).join('') + '</div>'
+    + '<p class="advisor-premium-note">Figures are published examples, not a live quote. No mode is estimated from another mode.</p></div>';
 }
 function advisorPlanCards(plans) {
   const card = (plan, index) => '<article class="advisor-plan-result"><div class="advisor-plan-title"><span>Catalog match ' + (index + 1) + '</span><strong>' + esc(plan.planNo || '') + ' · ' + esc(plan.name) + '</strong><small>' + esc(plan.category || '') + ' · ' + esc(plan.uin || 'UIN not listed') + '</small></div>'
@@ -787,7 +791,7 @@ function clearAdvisorAnswer() {
 function advisorPage() {
   const goalNames = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
   const benefits = [['guaranteed-benefit','Guaranteed benefits'],['periodic-payout','Periodic payouts'],['lifelong-cover','Lifelong cover'],['child-benefit','Child focused benefits'],['retirement-income','Retirement income'],['low-premium-cover','Lower-cost life cover'],['unit-linked-growth','Unit-linked investment option']];
-  return heading('Plan advisor', 'Describe the customer’s needs and find suitable LIC plans.', '<button class="secondary" data-page="schemes">Browse plans</button>')
+  return heading('Plan advisor', 'Get a concise plan fit, evidence and published premium options.', '<button class="secondary" data-page="schemes">Browse plans</button>')
     + `<section class="advisor-privacy"><span class="advisor-privacy-icon">${icon('shield')}</span><div><strong>Private by design</strong><p>Groq receives LIC plan facts and only the age, goal, coverage, budget and benefit preferences entered below. Client names, contact details, policy numbers and IDs are never sent.</p></div></section>
       <div class="advisor-layout"><section class="panel advisor-form-card"><h2>Client need</h2><p class="detail-copy">Enter general criteria only. Do not type identifying information.</p>
         <div class="advisor-fields"><label>Entry age (years)<input id="advisor-age" type="number" min="0" max="100" value="${esc(advisorInput.age)}" placeholder="e.g. 32"></label>
@@ -800,7 +804,7 @@ function advisorPage() {
         <button class="primary advisor-submit" type="button" data-action="advisor-run" ${advisorBusy ? 'disabled' : ''}>${advisorBusy ? 'Searching plans and reviewing…' : 'Find suitable LIC plans'}</button>
         ${advisorError ? `<p class="advisor-error" role="alert">${esc(advisorError)}</p>` : ''}
         <p class="advisor-disclaimer">This is an informational aid, not an LIC quote or financial advice. Verify eligibility, benefits, exclusions and premiums with the linked official brochure and LIC.</p>
-      </section><section class="panel advisor-results"><div class="advisor-result-head"><span class="category-tag">AI plan review</span><h2>Recommendation notes</h2><p class="detail-copy">Trade-offs, possible fit and missing source information appear here.</p></div>
+      </section><section class="panel advisor-results"><div class="advisor-result-head"><span class="category-tag">AI plan review</span><h2>Best fit and costs</h2><p class="detail-copy">A short recommendation with eligibility checks and sourced premium evidence.</p></div>
         <div id="advisor-output">${advisorAnswer ? advisorNeedsSummary(advisorAnswer.needs) + `<div class="advisor-answer">${advisorText(advisorAnswer.answer)}</div>` + advisorPlanCards(advisorAnswer.plans || []) : '<div class="advisor-result-empty"><span class="advisor-result-mark">✦</span><strong>Your plan review will appear here</strong><p>Enter the customer’s needs and the advisor will search the current LIC catalog.</p></div>'}</div>
       </section></div>`;
 }

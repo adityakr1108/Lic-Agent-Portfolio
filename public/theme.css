@@ -498,6 +498,11 @@ tbody tr:hover { background: #f2f9f7; }
 .advisor-premium-evidence > article > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .advisor-premium-evidence > article > div span { color: var(--muted); font-size: 12px; }
 .advisor-premium-evidence > article > div strong, .advisor-example-grid article > strong { color: #08746d; font-size: 17px; }
+.advisor-mode-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.advisor-mode-grid article { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 10px; border: 1px solid #e2eaec; border-radius: 9px; background: #fff; }
+.advisor-mode-grid article > span, .advisor-mode-grid article > small { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.advisor-mode-grid article > strong { color: #08746d; font-size: 15px; overflow-wrap: anywhere; }
+.advisor-mode-grid article > a { font-size: 11px; }
 .advisor-premium-evidence small { color: var(--muted); line-height: 1.45; }
 .advisor-example-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .advisor-example-grid article { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 10px; border: 1px solid #e2eaec; border-radius: 9px; background: #fff; }
@@ -515,6 +520,7 @@ tbody tr:hover { background: #f2f9f7; }
   .advisor-privacy { padding: 14px; }
   .advisor-needs-summary > div { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .advisor-example-grid { grid-template-columns: 1fr; }
+  .advisor-mode-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @container (max-width: 680px) {
   .advisor-table-wrap { overflow: visible; border: 0; background: transparent; }
