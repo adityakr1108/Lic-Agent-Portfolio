@@ -19,7 +19,7 @@ jobs:
             package-lock.json
             cloudflare/package-lock.json
       - run: npm ci
-      - run: npm test
       - run: npm --prefix cloudflare ci
+      - run: npm test
       - run: npm --prefix cloudflare test
       - run: npm run build

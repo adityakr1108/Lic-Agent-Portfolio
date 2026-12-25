@@ -61,7 +61,17 @@ export async function fetchNav() {
     if (size > 2000000) { await reader.cancel(); throw new Error('LIC NAV response too large'); }
     html += decoder.decode(value, { stream: true });
   }
-  return parseNav(html + decoder.decode());
+  const document = html + decoder.decode();
+  try {
+    return parseNav(document);
+  } catch (error) {
+    if (error.message !== 'LIC NAV date missing or invalid') throw error;
+    const title = clean(load(document)('title').first().text()).slice(0, 80);
+    const challenge = /captcha|access denied|request rejected|incident id|attention required|security check/i.test(document);
+    throw new Error('LIC NAV date missing or invalid; ' +
+      (challenge ? 'source returned an access challenge' : 'source returned unexpected HTML') +
+      ' (bytes=' + size + ', title=' + (title || 'none') + ')');
+  }
 }
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
