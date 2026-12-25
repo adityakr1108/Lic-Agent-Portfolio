@@ -1,10 +1,10 @@
 const plans = [
-  { code: '714', name: 'New Endowment Plan', slug: 'lic-new-endowment-714', minSum: 200000, riders: ['adbd', 'term', 'pwb'] },
-  { code: '715', name: 'New Jeevan Anand', slug: 'lic-jeevan-anand-715', minSum: 200000, riders: ['adbd', 'term'] },
-  { code: '720', name: 'New Money Back (20 Years)', slug: 'lic-new-moneyback-20-years-720', minSum: 200000, riders: ['adbd', 'term'] },
-  { code: '721', name: 'New Money Back (25 Years)', slug: 'lic-new-moneyback-25-years-721', minSum: 200000, riders: ['adbd', 'term'] },
-  { code: '733', name: 'Jeevan Lakshya', slug: 'lic-jeevan-lakshya-733', minSum: 200000, riders: ['adbd', 'term'] },
-  { code: '736', name: 'Jeevan Labh', slug: 'lic-jeevan-labh-736', minSum: 200000, riders: ['adbd', 'term', 'pwb'] },
+  { code: '714', name: 'New Endowment Plan', slug: 'lic-new-endowment-714', minSum: 200000, termMin: 12, termMax: 35, riders: ['adbd', 'term', 'pwb'] },
+  { code: '715', name: 'New Jeevan Anand', slug: 'lic-jeevan-anand-715', minSum: 200000, termMin: 15, termMax: 35, riders: ['adbd', 'term'] },
+  { code: '720', name: 'New Money Back (20 Years)', slug: 'lic-new-moneyback-20-years-720', minSum: 200000, termOptions: [20], riders: ['adbd', 'term'] },
+  { code: '721', name: 'New Money Back (25 Years)', slug: 'lic-new-moneyback-25-years-721', minSum: 200000, termOptions: [25], riders: ['adbd', 'term'] },
+  { code: '733', name: 'Jeevan Lakshya', slug: 'lic-jeevan-lakshya-733', minSum: 200000, termMin: 13, termMax: 25, riders: ['adbd', 'term'] },
+  { code: '736', name: 'Jeevan Labh', slug: 'lic-jeevan-labh-736', minSum: 200000, termOptions: [16, 21, 25], riders: ['adbd', 'term', 'pwb'] },
   { code: '745', name: 'Jeevan Umang', slug: 'lic-jeevan-umang-745', minSum: 200000, riders: ['adbd', 'term', 'pwb'] },
   { code: '883', name: 'Jeevan Utsav (Single Premium)', slug: 'lic-jeevan-utsav-single-premium-plan-883', minSum: 500000, riders: ['adbd', 'term'] }
 ];
@@ -71,7 +71,10 @@ function renderCalculator(root, result = '', error = '', busy = false) {
     + (plan.code === '745' || plan.code === '883'
       ? '<label>' + (plan.code === '745' ? 'Premium-paying term (years)' : 'Guaranteed-addition period (years)') + '<select name="calculatorPeriod" required><option value="">Select period</option>'
         + (plan.code === '745' ? [15,20,25,30] : [7,8,9,10,11,12,13,14,15,16,17]).map(value => '<option value="' + value + '"' + (String(value) === inputValues.calculatorPeriod ? ' selected' : '') + '>' + value + ' years</option>').join('') + '</select></label>'
-      : '<label>Policy term (years)<input name="term" type="number" min="1" max="100" step="1" value="' + esc(inputValues.term) + '" required></label>')
+      : '<label>Policy term (years)' + (plan.termOptions
+        ? '<select name="term" required><option value="">Select term</option>' + plan.termOptions.map(value => '<option value="' + value + '"' + (String(value) === inputValues.term ? ' selected' : '') + '>' + value + ' years</option>').join('') + '</select>'
+        : '<input name="term" type="number" min="' + (plan.termMin || 1) + '" max="' + (plan.termMax || 100) + '" step="1" value="' + esc(inputValues.term) + '" required>')
+        + (plan.termMin ? '<small>Plan ' + plan.code + ' accepts terms from ' + plan.termMin + ' to ' + plan.termMax + ' years.</small>' : '') + '</label>')
     + (plan.riders.includes('pwb') ? '<label class="premium-calc-proposer-age">Proposer age (required for PWB)<input name="proposerAge" type="number" min="18" max="100" step="1" value="' + esc(inputValues.proposerAge) + '"></label>' : '')
     + '</div><fieldset class="premium-calc-riders"><legend>Optional riders</legend>'
     + [['adbd','riderAdbd','AD & DB Rider'],['term','riderTerm','Term Rider'],['pwb','riderPwb','PWB Rider']].map(([key, field, label]) => '<label class="premium-calc-rider-option' + (plan.riders.includes(key) ? '' : ' is-unavailable') + '"><input type="checkbox" name="' + field + '" ' + (inputValues[field] ? 'checked' : '') + (plan.riders.includes(key) ? '' : ' disabled') + '> ' + label + (plan.riders.includes(key) ? '' : ' <small>Not offered for this plan</small>') + '</label>').join('') + '</fieldset>'
