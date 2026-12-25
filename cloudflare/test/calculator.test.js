@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { samplePremium, calculatePremium, calculatorPage, selectCalculatorScheme, findPlans, ageFromDob } from '../../public/calculator.js';
+import { samplePremium, calculatePremium, calculatorPage, selectCalculatorScheme, findPlans, ageFromDob, resolveExactPlan } from '../../public/calculator.js';
 import { tablePremium } from '../../public/premium-tables.js';
 
 test('brochure samples match only the published combinations', () => {
@@ -65,4 +65,17 @@ test('plan search matches prefixes, numbers, versions and minor typos', () => {
   assert.equal(findPlans('jeevan tac', records)[0].key, 'catalog:b');
   assert.equal(findPlans('DEF', records)[0].key, 'catalog:b');
   assert.deepEqual(findPlans('unmatched', records), []);
+});
+
+test('exact plan selection prefers a unique listed version and preserves ambiguity', () => {
+  const records = [
+    { id: 'old', planNo: '715', name: 'Jeevan Anand', uin: 'OLD', status: 'Withdrawn' },
+    { id: 'new', planNo: '715', name: 'New Jeevan Anand', uin: 'NEW', status: 'Listed' },
+    { id: 'other', planNo: '717', name: 'Other plan', status: 'Listed' }
+  ];
+  assert.equal(resolveExactPlan('715', records), 'catalog:new');
+  assert.equal(resolveExactPlan('OLD', records), 'catalog:old');
+  assert.deepEqual(findPlans('715', records).map(r => r.key), ['catalog:new', 'catalog:old']);
+  assert.equal(resolveExactPlan('715', [...records, { id: 'another', planNo: '715', name: 'Another', status: 'Listed' }]), null);
+  assert.equal(resolveExactPlan('71', records), null);
 });

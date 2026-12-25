@@ -104,6 +104,10 @@ export function findPlans(query, records = catalogPlans) {
   for (const [n, p] of Object.entries(plans)) {
     if (!records.some(r => String(r.planNo) === n)) list.push({ key: n, label: n + ' · ' + p.name + ' (brochure sample)' });
   }
+  const exact = list.filter(item => normalizeSearch(item.label).split(' ').includes(words.join(' ')));
+  if (words.length === 1 && exact.length && (/^\d+$/.test(words[0]) || /\d/.test(words[0]) && /[a-z]/.test(words[0]))) {
+    return exact.sort((a, b) => Number(b.status === 'Listed') - Number(a.status === 'Listed') || a.label.localeCompare(b.label));
+  }
   return list.map(item => {
     const parts = normalizeSearch(item.label).split(' ');
     const score = words.reduce((sum, w) => sum + (parts.some(p => p.startsWith(w)) ? 2 : parts.some(p => closeWord(w, p)) ? 1 : -100), 0);
@@ -112,6 +116,14 @@ export function findPlans(query, records = catalogPlans) {
     normalizeSearch(item.label).split(' ').some(p => closeWord(w, p))))
     .sort((a, b) => b.score - a.score || Number(a.status === 'Withdrawn') - Number(b.status === 'Withdrawn') || a.label.localeCompare(b.label))
     .slice(0, 12);
+}
+export function resolveExactPlan(query, records = catalogPlans) {
+  const q = normalizeSearch(query);
+  if (!q) return null;
+  const exact = records.filter(r => r.id && r.name && [r.planNo, r.uin, r.name].some(v => normalizeSearch(v) === q));
+  const listed = exact.filter(r => r.status === 'Listed');
+  const selected = listed.length === 1 ? listed[0] : exact.length === 1 ? exact[0] : null;
+  return selected ? catalogKey(selected) : null;
 }
 function field(name, label, type, extra = '') {
   return '<label class="calc-field"><span>' + label + '</span><input name="' + name + '" type="' + type
@@ -202,18 +214,38 @@ function frequencyResults() {
   const results = [];
   try {
     for (const [mode, [label]] of Object.entries(frequencies)) {
+      if (mode === 'single') continue;
       values.frequency = mode;
       const options = planRules().payOptions;
       values.pay = options.length === 1 ? String(options[0]) : saved.pay;
       const html = simpleResult();
       const amount = html.match(/<div class="calc-total">.*?<strong>(.*?)<\/strong>/)?.[1];
-      results.push({ label, amount, html });
+      const total = html.match(/<div class="calc-summary">.*?<strong>(.*?)<\/strong>/)?.[1];
+      results.push({ label, amount, total, html });
     }
   } finally { Object.assign(values, saved); }
   const available = results.filter(r => r.amount);
-  if (!available.length) return '<p class="calc-note">No published premium matches these details. This plan needs a verified LIC rate schedule for an automatic result.</p>';
-  return '<div class="calc-mode-results">' + results.map(r => '<div><span>' + r.label + '</span><strong>' + (r.amount || 'Unavailable') + '</strong></div>').join('') + '</div>'
-    + '<details class="settings-details"><summary>Published calculation details</summary>' + available.map(r => '<h3>' + r.label + '</h3>' + r.html).join('') + '</details>';
+  const detail = (label, value) => '<tr><th scope="row">' + label + '</th><td>' + value + '</td></tr>';
+  const record = catalogPlan(values.plan);
+  const label = record ? [record.planNo, record.name].filter(Boolean).join(' · ') : planLabel();
+  const yearly = results.find(r => r.label === 'Yearly');
+  const selectedPay = saved.pay ? escape(saved.pay) + ' years' : 'Not specified';
+  return '<div class="calc-report"><section><h3>Plan details</h3><table><tbody>'
+    + detail('Plan', escape(label)) + detail('Sum assured', rupees(Number(values.sum)))
+    + detail('Entry age', escape(values.age) + ' years') + detail('Policy term', escape(values.term) + ' years')
+    + detail('Premium paying term', selectedPay) + '</tbody></table></section>'
+    + '<section><h3>Premium details</h3><div class="calc-table-wrap"><table><thead><tr><th>Mode</th><th>Premium</th><th>GST</th><th>Total</th></tr></thead><tbody>'
+    + results.map(r => '<tr><th scope="row">' + r.label + '</th><td>' + (r.amount || 'Unavailable')
+      + '</td><td>' + (r.amount ? 'Unknown' : '—') + '</td><td>' + (r.amount ? r.amount + ' excl. GST' : '—') + '</td></tr>').join('')
+    + '</tbody></table></div><p class="calc-note">GST and rider charges are not included unless supported by the published rate.</p></section>'
+    + '<section><h3>Maturity details</h3><table><tbody>'
+    + detail('Total scheduled premium (yearly)', yearly?.total || 'Unavailable')
+    + detail('Basic sum assured', rupees(Number(values.sum)))
+    + detail('Bonus', 'Not available') + detail('Final additional bonus', 'Not available')
+    + detail('Total maturity', 'Not available') + '</tbody></table>'
+    + '<p class="calc-note">Maturity benefits depend on the plan and applicable benefit illustration.</p></section>'
+    + (!available.length ? '<p class="calc-note">No published rate matches these details. A rate schedule for this combination is required.</p>'
+      : '<details class="settings-details"><summary>Published calculation sources</summary>' + available.map(r => '<h3>' + r.label + '</h3>' + r.html).join('') + '</details>') + '</div>';
 }
 export function bindCalculator(root) {
   const form = root.querySelector('#premium-calculator');
@@ -326,8 +358,14 @@ export function bindCalculator(root) {
     e.preventDefault();
     const status = form.querySelector('#calc-status');
     if (!values.plan) {
+      const exactKey = resolveExactPlan(input.value);
       show();
-      if (matches.length === 1) choose(0);
+      if (exactKey) {
+        const index = matches.findIndex(m => m.key === exactKey);
+        if (index >= 0) choose(index);
+        else { matches = [{ key: exactKey }]; choose(0); }
+      }
+      else if (matches.length === 1) choose(0);
       else {
         status.textContent = 'Select a matching plan from the search results first.';
         input.focus(); return;
@@ -335,8 +373,8 @@ export function bindCalculator(root) {
     }
     update();
     const output = root.querySelector('#calc-output');
-    status.textContent = output.querySelector('.calc-mode-results') ? 'Premium breakdown calculated.' : 'Check the breakdown for available rates and required details.';
-    if (window.matchMedia('(max-width: 1100px)').matches) output.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    status.textContent = output.querySelector('.calc-report') ? 'Premium breakdown ready.' : 'Check the required policy details.';
+    output.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   root.querySelector('#calc-reset').addEventListener('click', () => {
     values = initial(); values.plan = ''; root.innerHTML = calculatorPage(); bindCalculator(root);
