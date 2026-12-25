@@ -1,6 +1,8 @@
 import { extractText, getDocumentProxy } from 'unpdf';
-import { SOURCES, officialUrl, parseSource, documentLinks, latestDocument, latestBrochure, mergeListings, digest, stableJson } from './source.js';
+import { SOURCES, officialUrl, parseSource, documentLinks, latestDocument, latestBrochure, historicalBrochure, brochureEdition, mergeListings, digest, stableJson } from './source.js';
 import { extractFacts, extractEligibility } from './facts.js';
+import { pageLines, extractPremiumData } from './pdf-premiums.js';
+import { extractBrochureProfile } from './pdf-profile.js';
 
 const DAY = 86400000;
 const CHUNK = 40;
@@ -45,7 +47,7 @@ export async function fetchOfficial(url, maxBytes = 4000000) {
   throw new Error('Too many LIC redirects');
 }
 const html = async url => new TextDecoder().decode(await fetchOfficial(url));
-async function readPdf(url, includeText) {
+async function readPdf(url, includeText, includeTables = false) {
   const bytes = await fetchOfficial(url, 12000000);
   if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') throw new Error('LIC response is not a PDF');
   const rawHash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -54,7 +56,15 @@ async function readPdf(url, includeText) {
   const pdf = await getDocumentProxy(bytes);
   try {
     const { text } = await extractText(pdf, { pages: Array.from({ length: 12 }, (_, i) => i + 1), mergePages: true });
-    return { text, sha256 };
+    const pages = [];
+    if (includeTables) {
+      for (let n = 1; n <= Math.min(pdf.numPages, 80); n++) {
+        const page = await pdf.getPage(n);
+        const content = await page.getTextContent();
+        pages.push({ page: n, lines: pageLines(content.items) });
+      }
+    }
+    return { text, sha256, pages };
   } finally { await pdf.destroy?.(); }
 }
 async function saveListing(db, listing, seenAt, previous) {
@@ -139,13 +149,18 @@ async function refreshDetails(db, plan, now) {
     const links = documentLinks(await html(listing.productUrl), listing.productUrl);
     documents = [...links, ...documents.filter(d => !links.some(l => l.url === d.url))];
   }
-  const details = { documents, facts: [], eligibilityFacts: [] };
+  const details = { documents, facts: [], eligibilityFacts: [], brochureExtractionVersion: 2 };
   const doc = latestDocument(documents);
-  const brochure = latestBrochure(documents);
+  const date = new Date(now).toISOString().slice(0, 10);
+  const current = listing.status === 'Listed' ? latestBrochure(documents, date) : undefined;
+  const brochure = current || historicalBrochure(documents, date);
+  details.brochureEditions = documents.filter(d => /sales brochure/i.test(d.label)).map(brochureEdition);
+  details.selectedBrochure = brochure || null;
+  details.brochureApplicability = brochure ? (current ? 'current' : 'historical') : 'unavailable';
   const policy = latestDocument(documents.filter(d => /policy document/i.test(d.label)));
   const hashes = new Map();
-  const read = async (url, text = true) => {
-    const result = await readPdf(url, text);
+  const read = async (url, text = true, tables = false) => {
+    const result = await readPdf(url, text, tables);
     hashes.set(url, result.sha256);
     return result;
   };
@@ -153,9 +168,14 @@ async function refreshDetails(db, plan, now) {
     details.facts = extractFacts((await read(doc.url)).text, listing.uin);
     if (details.facts.length) details.factSource = doc.url;
   }
-  if (brochure && listing.uin && listing.status === 'Listed') {
-    details.eligibilityFacts = extractEligibility((await read(brochure.url)).text, listing.uin);
+  if (brochure && listing.uin) {
+    const brochureData = await read(brochure.url, true, true);
+    details.eligibilityFacts = extractEligibility(brochureData.text, listing.uin);
     if (details.eligibilityFacts.length) details.eligibilitySource = brochure.url;
+    const premiums = extractPremiumData(brochureData.pages, listing.uin, brochure.url);
+    details.premiumExamples = premiums.examples;
+    details.benefitIllustrations = premiums.illustrations;
+    details.brochureProfile = extractBrochureProfile(brochureData.pages, listing.uin, brochure.url);
   }
   if (policy && !hashes.has(policy.url)) await read(policy.url, false);
   details.documentHashes = [...hashes].sort(([a], [b]) => a.localeCompare(b)).map(([url, sha256]) => ({ url, sha256 }));
@@ -197,7 +217,11 @@ export async function runTick(db, now = Date.now()) {
       }
     }
     await expireMissing(db, now);
-    const plan = (await all(db, `SELECT * FROM plans WHERE next_detail_at<=? ORDER BY next_detail_at,
+    const plan = (await all(db, `SELECT * FROM plans WHERE next_detail_at<=? OR
+      (details_checked_at IS NOT NULL AND detail_failures=0
+       AND COALESCE(json_extract(details_json,'$.brochureExtractionVersion'),0)<2
+       AND (json_extract(listing_json,'$.productUrl') IS NOT NULL OR json_array_length(listing_json,'$.inlineDocuments')>0))
+      ORDER BY next_detail_at,
       CASE status WHEN 'Listed' THEN 0 ELSE 1 END LIMIT 1`, now))[0];
     if (plan) {
       try { await refreshDetails(db, plan, now); result.detail = plan.id; }

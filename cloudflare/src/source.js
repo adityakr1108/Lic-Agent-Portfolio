@@ -100,8 +100,25 @@ export function latestDocument(docs) {
   const rank = d => /\bCIS\b|customer information sheet/i.test(d.label) ? 3 : /policy document/i.test(d.label) ? 2 : /sales brochure/i.test(d.label) ? 1 : 0;
   return docs.filter(d => rank(d) > 0).sort((a, b) => rank(b) - rank(a) || rankDate(b.label) - rankDate(a.label) || Number(/onwards/i.test(b.label)) - Number(/onwards/i.test(a.label)))[0];
 }
-export function latestBrochure(docs) {
-  return docs.filter(d => /sales brochure/i.test(d.label)).sort((a, b) => rankDate(b.label) - rankDate(a.label) || Number(/onwards/i.test(b.label)) - Number(/onwards/i.test(a.label)))[0];
+export function brochureEdition(doc) {
+  const dates = [...doc.label.matchAll(/\b(\d{2})[/-](\d{2})[/-](\d{4})\b/g)].map(m => {
+    const iso = `${m[3]}-${m[2]}-${m[1]}`;
+    const parsed = new Date(iso + 'T00:00:00Z');
+    return !Number.isNaN(+parsed) && parsed.toISOString().slice(0, 10) === iso ? iso : null;
+  });
+  return { ...doc, from: dates[0] || null, to: dates[1] || null };
+}
+export function latestBrochure(docs, date = new Date().toISOString().slice(0, 10)) {
+  return docs.filter(d => /sales brochure/i.test(d.label)).map(brochureEdition)
+    .filter(d => (!d.from || d.from <= date) && (!d.to || d.to >= date))
+    .sort((a, b) => (b.from || '').localeCompare(a.from || '')
+      || Number(/onwards/i.test(b.label)) - Number(/onwards/i.test(a.label)))[0];
+}
+export function historicalBrochure(docs, date = new Date().toISOString().slice(0, 10)) {
+  return docs.filter(d => /sales brochure/i.test(d.label)).map(brochureEdition)
+    .filter(d => !d.from || d.from <= date)
+    .sort((a, b) => (b.from || '').localeCompare(a.from || '')
+      || Number(/onwards/i.test(b.label)) - Number(/onwards/i.test(a.label)))[0];
 }
 export function mergeListings(rows) {
   const sorted = [...rows].sort((a, b) => Number(a.category === 'Withdrawn') - Number(b.category === 'Withdrawn') || Number(a.status === 'Withdrawn') - Number(b.status === 'Withdrawn') || a.category.localeCompare(b.category));

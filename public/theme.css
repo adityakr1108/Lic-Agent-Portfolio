@@ -236,3 +236,40 @@ tbody tr:hover { background: #f2f9f7; }
   .portfolio-search { padding: 0 14px 14px; }
   .profile-hero { padding: 18px; }
 }
+
+.plan-picker { position: relative; margin-bottom: 22px; }
+.plan-picker > label { font-weight: 650; }
+.plan-picker > input { width: 100%; }
+#calc-plan-options { position: absolute; top: 80px; left: 0; right: 0; z-index: 5; max-height: 290px; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 28px #12334324; }
+#calc-plan-options[hidden] { display: none; }
+#calc-plan-options button { display: block; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+#calc-plan-options button:hover, #calc-plan-options button[aria-selected="true"] { background: #dff3ef; }
+.plan-no-results { padding: 14px; color: var(--muted); }
+.calc-inputs { margin-bottom: 20px; }
+#quote-details { margin-bottom: 18px; }
+
+.plan-group { padding: 8px 14px; background: #e8f2f0; color: #24544f; font-size: 12px; font-weight: 700; }
+#calc-plan-options button small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+.calc-rules { padding: 14px; margin: 0 0 18px; background: #f0f7f5; border: 1px solid var(--line); border-radius: 12px; }
+.calc-rules p, .calc-rules a { font-size: 13px; }
+
+.compare-panel { padding: 22px; margin-bottom: 18px; min-width: 0; }
+.compare-panel h2 { margin: 0 0 8px; }
+.compare-panel label { display: block; margin: 14px 0 6px; font-weight: 650; }
+.compare-panel input { width: min(100%, 540px); min-height: 44px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+.compare-panel .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.compare-panel .table-scroll { margin-top: 16px; }
+.compare-panel th, .compare-panel td { vertical-align: top; }
+.brochure-data { border-top: 1px solid var(--line); padding: 12px 0; }
+.brochure-data summary { cursor: pointer; font-weight: 650; color: var(--ink); }
+.brochure-data .table-scroll { margin: 10px 0; }
+@media (max-width: 760px) { .compare-panel { padding: 14px; } }
+@media (max-width: 600px) {
+  .compare-panel .table-scroll, .brochure-data .table-scroll { overflow-x: auto; padding: 0; }
+  .compare-panel .table-scroll table, .brochure-data .table-scroll table { display: table; width: max-content; min-width: 100%; }
+  .compare-panel .table-scroll thead, .brochure-data .table-scroll thead { display: table-header-group; }
+  .compare-panel .table-scroll tbody, .brochure-data .table-scroll tbody { display: table-row-group; }
+  .compare-panel .table-scroll tr, .brochure-data .table-scroll tr { display: table-row; width: auto; }
+  .compare-panel .table-scroll td, .brochure-data .table-scroll td { display: table-cell; width: auto; padding: 10px; }
+  .compare-panel .table-scroll td::before, .brochure-data .table-scroll td::before { display: none; }
+}

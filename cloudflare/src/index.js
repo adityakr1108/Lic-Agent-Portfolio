@@ -74,7 +74,12 @@ export default {
         const detailErrors = await all(env.DB, 'SELECT id,detail_error FROM plans WHERE detail_error IS NOT NULL LIMIT 100');
         errors.push(...detailErrors.map(r => r.id + ': ' + r.detail_error));
         const last = Math.max(0, ...sources.map(s => s.last_success_at || 0));
-        return json({ records: rows.map(publicPlan), syncedAt: last ? new Date(last).toISOString() : null,
+        const records = rows.map(publicPlan);
+        const candidates = records.filter(r => r.productUrl || r.inlineDocuments?.length);
+        const brochureProgress = { total: candidates.length, checked: candidates.filter(r => r.brochureExtractionVersion === 2).length,
+          extracted: records.filter(r => r.selectedBrochure && (r.brochureProfile?.fields?.length || r.brochureProfile?.sections?.length
+            || r.premiumExamples?.length || r.benefitIllustrations?.length)).length };
+        return json({ records, brochureProgress, syncedAt: last ? new Date(last).toISOString() : null,
           warnings: errors, sync: { running: false, error: null }, scheduled: true });
       }
       const history = url.pathname.match(/^\/api\/schemes\/history\/([A-Z0-9-]{8,40})$/i);

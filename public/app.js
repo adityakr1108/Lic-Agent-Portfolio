@@ -51,6 +51,7 @@ let schemeSearch = '';
 let schemeCategory = 'All categories';
 let schemeStatus = 'Listed';
 let schemePage = 1;
+let compareIds = [], compareQuery = '', compareScenario = '';
 let catalogTimer;
 let cloudGmail = null;
 let cloudLoadId = 0;
@@ -588,20 +589,87 @@ function schemeResults() {
     ${pages > 1 ? `<div class="pagination"><button class="secondary" data-action="scheme-prev" ${schemePage === 1 ? 'disabled' : ''}>Previous</button>
       <span>Page ${schemePage} of ${pages}</span><button class="secondary" data-action="scheme-next" ${schemePage === pages ? 'disabled' : ''}>Next</button></div>` : ''}`;
 }
+function compareMatches() {
+  const q = compareQuery.trim().toLowerCase();
+  return catalog.records.filter(r => !compareIds.includes(r.id)
+    && (!q || [r.name, r.planNo, r.uin].some(v => String(v || '').toLowerCase().includes(q)))).slice(0, 12);
+}
+function compareMatchesHtml() {
+  const matches = compareMatches();
+  return matches.length ? matches.map(r => `<button class="secondary" data-compare-add="${esc(r.id)}" ${compareIds.length >= 3 ? 'disabled' : ''}>${icon('plus')}${esc(r.name)} ${esc(r.planNo || '')}${r.status !== 'Listed' ? ' · ' + esc(r.status) : ''}</button>`).join('') : '<p class="detail-copy">No matching plans.</p>';
+}
+function comparisonExamples(r) {
+  return [...(r.premiumExamples || []), ...(r.benefitIllustrations || []).filter(i => i.basePremium && i.sumAssured && i.frequency)
+    .map(i => ({ ...i, premium: i.basePremium, frequency: i.frequency.toLowerCase().replace(/[^a-z]/g, '') }))]
+    .filter(e => e.age != null && e.term && e.pay && e.sumAssured && e.frequency && e.premium > 0);
+}
+const scenarioKey = e => [e.age, e.term, e.pay, e.sumAssured, e.frequency.toLowerCase().replace(/[^a-z]/g, '')].join('|');
+function scenarioLabel(key) {
+  const [age, term, pay, sum, mode] = key.split('|');
+  return `Age ${age} · Term ${term} · Pay ${pay} · ${money(sum)} · ${mode}`;
+}
+function comparePage() {
+  const plans = compareIds.map(id => catalog.records.find(r => r.id === id)).filter(Boolean);
+  const scenarios = plans.length ? [...new Set(comparisonExamples(plans[0]).map(scenarioKey))]
+    .filter(key => plans.every(r => comparisonExamples(r).some(e => scenarioKey(e) === key))) : [];
+  if (!scenarios.includes(compareScenario)) compareScenario = scenarios[0] || '';
+  const fields = r => [...(r.brochureProfile?.fields || []), ...(r.eligibilityFacts || []), ...(r.facts || [])];
+  const labels = [...new Set(plans.flatMap(r => fields(r).map(f => f.label.toLowerCase())))];
+  const rows = labels.map(label => {
+    const cells = plans.map(r => fields(r).find(f => f.label.toLowerCase() === label));
+    return `<tr><th scope="row">${esc(cells.find(Boolean).label)}</th>${cells.map(f => `<td>${f ? esc(f.value) : '—'}</td>`).join('')}</tr>`;
+  }).join('');
+  return heading('Compare LIC plans', 'Compare up to three plans using their sourced sales brochures.', '<button class="secondary" data-page="schemes">Policy schemes</button>')
+    + `<section class="panel compare-panel"><h2>Select plans</h2><p class="detail-copy">${plans.length} of 3 selected</p>
+      <div class="toolbar">${plans.map(r => `<button class="secondary" data-compare-remove="${esc(r.id)}">${esc(r.name)} ${icon('close')}</button>`).join('')}</div>
+      <label for="compare-search">Find a plan</label><input id="compare-search" type="search" value="${esc(compareQuery)}" placeholder="Search name, number or UIN">
+      <div class="toolbar" id="compare-matches">${compareMatchesHtml()}</div></section>`
+    + (plans.length ? `<section class="panel compare-panel"><h2>Plan comparison</h2><div class="table-scroll"><table><thead><tr><th>Feature</th>${plans.map(r => `<th>${esc(r.name)}<br><small>${esc(r.uin)}</small></th>`).join('')}</tr></thead><tbody>
+      <tr><th scope="row">Category</th>${plans.map(r => `<td>${esc(r.category)}</td>`).join('')}</tr>
+      <tr><th scope="row">Status</th>${plans.map(r => `<td>${esc(r.status)}</td>`).join('')}</tr>
+      <tr><th scope="row">Sales brochure</th>${plans.map(r => `<td>${r.selectedBrochure ? `<a href="${esc(r.selectedBrochure.url)}" target="_blank" rel="noopener noreferrer">${esc(r.selectedBrochure.from || 'Open PDF')}</a>` : '—'}</td>`).join('')}</tr>
+      <tr><th scope="row">Published premium</th>${plans.map(r => {
+        const matches = comparisonExamples(r).filter(e => scenarioKey(e) === compareScenario);
+        const unique = [...new Set(matches.map(e => e.premium))];
+        return `<td>${unique.length === 1 ? money(unique[0]) : '—'}</td>`;
+      }).join('')}</tr>
+      ${rows || '<tr><td colspan="4">Brochure facts have not been extracted yet.</td></tr>'}</tbody></table></div>
+      ${scenarios.length ? `<label for="compare-scenario">Published premium scenario</label><select id="compare-scenario">${scenarios.map(k => `<option value="${esc(k)}" ${k === compareScenario ? 'selected' : ''}>${esc(scenarioLabel(k))}</option>`).join('')}</select>` : '<p class="detail-copy">No shared published premium scenario is available for these plans.</p>'}
+      <p class="detail-copy">A dash means the field was not extracted. Check the linked brochure for conditions and exclusions.</p></section>` : '');
+}
 function schemesPage() {
   const sync = catalog.sync || {};
+  const progress = catalog.brochureProgress;
   const syncText = sync.running ? (sync.total ? `Refreshing details ${sync.done}/${sync.total}` : 'Reading LIC plan lists…')
     : catalog.syncedAt ? (state.cloud ? 'Latest source check ' : 'Last refreshed ') + dateLabel(catalog.syncedAt) : 'Catalog has not been refreshed yet';
   return heading('Policy schemes', 'Explore LIC plans, benefits and official policy documents.',
-      state.cloud ? '<span class="category-tag">Scheduled updates</span>' : `<button class="primary" data-action="sync-schemes" ${sync.running ? 'disabled' : ''}>${icon('refresh')}${sync.running ? 'Refreshing…' : 'Refresh from LIC'}</button>`)
+      '<button class="secondary" data-page="compare">Compare plans</button>' + (state.cloud ? '<span class="category-tag">Scheduled updates</span>' : `<button class="primary" data-action="sync-schemes" ${sync.running ? 'disabled' : ''}>${icon('refresh')}${sync.running ? 'Refreshing…' : 'Refresh from LIC'}</button>`))
     + `<div class="catalog-banner"><div class="integration-badge">${icon('book')}</div>
       <div><strong>LIC policy reference library</strong><p>${esc(syncText)} · <a href="https://licindia.in/insurance-plan" target="_blank" rel="noopener noreferrer">Official LIC source</a></p></div></div>
+    ${progress ? `<p class="detail-copy">Brochure processing · ${Number(progress.checked)} of ${Number(progress.total)} source-linked plans checked · ${Number(progress.extracted)} with extracted brochure data. Scheduled checks continue automatically.</p>` : ''}
       ${sync.error ? `<p class="catalog-warning">Refresh failed. Existing records were retained. ${esc(sync.error)}</p>` : ''}
       ${catalog.warnings?.length ? `<p class="catalog-warning">${catalog.warnings.length} ${state.cloud ? 'source or document' : 'document'} refresh warnings. Check the official source when details are missing.</p>` : ''}
       <div class="toolbar scheme-toolbar"><input id="scheme-search" value="${esc(schemeSearch)}" placeholder="Search plan name, number or UIN" aria-label="Search policy schemes">
       <select id="scheme-category" aria-label="Policy category"><option>All categories</option>${schemeCategories.map(c => `<option ${schemeCategory === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <select id="scheme-status" aria-label="Plan status">${['Listed', 'Withdrawn', 'All'].map(s => `<option ${schemeStatus === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
       <div id="scheme-results">${schemeResults()}</div>`;
+}
+function brochureData(r) {
+  const examples = r.premiumExamples || [], illustrations = r.benefitIllustrations || [];
+  const source = (url, page) => `<a href="${esc(url)}#page=${Number(page)}" target="_blank" rel="noopener noreferrer">Brochure page ${Number(page)}</a>`;
+  const profile = r.brochureProfile || {};
+  return `${r.selectedBrochure ? `<p class="detail-copy">${r.brochureApplicability === 'historical' ? 'Historical sales brochure' : 'Selected sales brochure'} · ${esc(r.selectedBrochure.from || 'Date not stated')}${r.selectedBrochure.to ? ' to ' + esc(r.selectedBrochure.to) : ' onwards'} · <a href="${esc(r.selectedBrochure.url)}" target="_blank" rel="noopener noreferrer">Open PDF</a></p>` : ''}
+    ${(profile.fields || []).length ? `<details class="brochure-data"><summary>Brochure facts (${profile.fields.length})</summary><dl class="detail-list">${profile.fields.map(f => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)} ${source(f.source, f.page)}</dd></div>`).join('')}</dl></details>` : ''}
+    ${(profile.sections || []).length ? `<details class="brochure-data"><summary>Brochure sections (${profile.sections.length})</summary>${profile.sections.map(s => `<h4>${esc(s.heading)}</h4><p class="detail-copy">${esc(s.excerpt)}</p>${source(s.source, s.page)}`).join('')}</details>` : ''}
+    ${(profile.tables || []).length ? `<details class="brochure-data"><summary>Published factor tables (${profile.tables.length})</summary>${profile.tables.map(t => `<h4>${esc(t.heading)}</h4><div class="table-scroll"><table><thead><tr><th>Row</th>${t.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(row => `<tr>${row.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${source(t.source, t.page)}`).join('')}</details>` : ''}
+    ${examples.length ? `<details class="brochure-data"><summary>Published premium examples (${examples.length})</summary>
+    <p class="detail-copy">Examples apply to the stated age, term and sum assured.</p>
+    <div class="table-scroll"><table><thead><tr><th>Age</th><th>Term</th><th>Pay term</th><th>Sum assured</th><th>Mode</th><th>Premium</th><th>Source</th></tr></thead>
+    <tbody>${examples.map(e => `<tr><td>${esc(e.age)}</td><td>${esc(e.term)}</td><td>${esc(e.pay ?? '—')}</td><td>${money(e.sumAssured)}</td><td>${esc(e.frequency)}</td><td>${money(e.premium)}</td><td>${source(e.source, e.page)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    ${illustrations.map((i, index) => `<details class="brochure-data"><summary>Benefit illustration ${index + 1} · age ${esc(i.age)}</summary>
+      <dl class="detail-list">${[['Age',i.age],['Policy term',i.term],['Paying term',i.pay],['Mode',i.frequency],['Channel',i.channel],['Sum assured',i.sumAssured ? money(i.sumAssured) : null],['Base premium',i.basePremium ? money(i.basePremium) : null]].map(([k,v]) => `<div><dt>${k}</dt><dd>${esc(v ?? '—')}</dd></div>`).join('')}</dl>
+      ${source(i.source, i.page)}
+      ${(i.tables || []).map(t => `<h4>Illustration table · page ${Number(t.page)}</h4><p class="detail-copy">Column numbers follow the brochure.</p><div class="table-scroll"><table><thead><tr>${t.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(row => `<tr>${row.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${source(i.source, t.page)}`).join('')}</details>`).join('')}`;
 }
 function openScheme(id) {
   const r = catalog.records.find(x => x.id === id);
@@ -611,6 +679,7 @@ function openScheme(id) {
   document.querySelector('#drawer-content').innerHTML = `<div class="drawer-person"><span class="stat-icon purple">${icon('book')}</span>
     <span class="category-tag">${esc(r.category)}</span></div><h2 id="drawer-title">${esc(r.name)}</h2>
     <button class="primary scheme-link" data-calc-scheme="${esc(r.id)}">${icon('calculator')}Calculate premium</button>
+    <button class="secondary scheme-link" data-compare-add="${esc(r.id)}">Compare plan</button>
     ${r.planNo && ['Unit Linked','Pension','Health Insurance'].includes(r.category) ? `<button class="secondary scheme-link" data-nav-plan="${esc(r.planNo)}">${icon('trend')}View fund NAV</button>` : ''}
     <dl class="detail-list"><div><dt>Plan number</dt><dd>${esc(r.planNo || 'Not listed')}</dd></div>
     <div><dt>UIN</dt><dd>${esc(r.uin || 'Not listed')}</dd></div><div><dt>Listing status</dt><dd>${esc(r.status)}</dd></div>
@@ -625,6 +694,7 @@ function openScheme(id) {
       <dl class="detail-list">${r.eligibilityFacts.map(f => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>
       <p class="detail-copy">Limits may vary by plan option. Check the brochure for the full conditions.</p>
       <a class="drawer-link" href="${esc(r.eligibilitySource)}" target="_blank" rel="noopener noreferrer">Source for eligibility</a>` : ''}
+    ${brochureData(r)}
     <h3>Official documents</h3>
     ${r.documents.length ? `<ul class="document-list">${r.documents.map(d => `<li><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.label)}</a></li>`).join('')}</ul>` : '<p class="detail-copy">No document links were extracted.</p>'}
     <a class="drawer-link" href="${esc(r.productUrl || r.listUrl)}" target="_blank" rel="noopener noreferrer">Open LIC listing</a>
@@ -778,7 +848,7 @@ function render() {
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
   if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
   if (state.cloud && !state.connected && ['payments', 'customers'].includes(page)) page = 'profile';
-  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', calculator: 'Premium calculator', fundnav: 'Fund NAV', search: 'Search' };
+  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', compare: 'Compare plans', calculator: 'Premium calculator', fundnav: 'Fund NAV', search: 'Search' };
   document.querySelector('#crumb').textContent = titles[page];
   document.querySelectorAll('.nav-item').forEach(b => {
     b.classList.toggle('active', b.dataset.page === page);
@@ -789,7 +859,7 @@ function render() {
   const badge = state.registered ? state.registered[0].toUpperCase() : 'LE';
   document.querySelector('.profile-button .avatar').textContent = badge;
   document.querySelector('.top-avatar').textContent = badge;
-  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, calculator: () => calculatorPage(catalog.records), fundnav: fundNavPage, search: searchPage })[page]();
+  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, compare: comparePage, calculator: () => calculatorPage(catalog.records), fundnav: fundNavPage, search: searchPage })[page]();
   if (searchFocus) {
     const input = document.getElementById(searchFocus.id);
     if (input) { input.focus(); if (searchFocus.start != null) input.setSelectionRange(searchFocus.start, searchFocus.end); }
@@ -838,6 +908,19 @@ async function cloudSync() {
   finally { busy = false; render(); }
 }
 document.addEventListener('click', async e => {
+  const addCompare = e.target.closest('[data-compare-add]');
+  if (addCompare) {
+    const id = addCompare.dataset.compareAdd;
+    if (compareIds.length < 3 && !compareIds.includes(id)) compareIds.push(id);
+    compareQuery = ''; compareScenario = '';
+    if (!overlay.hidden) closePayment();
+    navigate('compare'); return;
+  }
+  const removeCompare = e.target.closest('[data-compare-remove]');
+  if (removeCompare) {
+    compareIds = compareIds.filter(id => id !== removeCompare.dataset.compareRemove);
+    render(); return;
+  }
   const navPlan = e.target.closest('[data-nav-plan]');
   if (navPlan) {
     navQuery = navPlan.dataset.navPlan; navDate = ''; navOffset = 0;
@@ -954,6 +1037,7 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'compare-scenario') { compareScenario = e.target.value; render(); }
   if (e.target.id === 'nav-date') { navDate = e.target.value; navOffset = 0; loadNav(); }
   if (e.target.matches('[data-scan]')) {
     const file = e.target.files?.[0];
@@ -1000,6 +1084,10 @@ document.addEventListener('submit', async e => {
   }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'compare-search') {
+    compareQuery = e.target.value;
+    document.querySelector('#compare-matches').innerHTML = compareMatchesHtml();
+  }
   if (['client-search', 'activity-search'].includes(e.target.id)) {
     if (e.target.id === 'client-search') clientQuery = e.target.value;
     else { activityQuery = e.target.value; portfolio.activityOffset = 0; portfolio.activityHistory = []; }

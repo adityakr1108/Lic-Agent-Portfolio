@@ -109,3 +109,28 @@ test('a changed PDF at the same URL creates a details revision', async () => {
     assert.equal(db.db.prepare("SELECT COUNT(*) AS n FROM plan_revisions WHERE kind='details'").get().n, 2);
   } finally { globalThis.fetch = originalFetch; db.db.close(); }
 });
+
+test('previously checked withdrawn plans are reprocessed for brochure extraction', async () => {
+  const db = new D1Mock(), originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith('.pdf')) return new Response(samplePdf('512N277V03'));
+    if (url.pathname === '/web/guest/plan') return new Response('<main><a href="/documents/sales.pdf">Sales Brochure (From 01/01/2020 To 31/12/2021)</a></main>');
+    return new Response(listing().replace('LIC Plan', '<a href="/web/guest/plan">LIC Plan</a>'));
+  };
+  try {
+    const now = Date.now();
+    await runTick(db, now);
+    const row = db.db.prepare('SELECT listing_json FROM plans').get();
+    const listingData = { ...JSON.parse(row.listing_json), status: 'Withdrawn' };
+    db.db.prepare("UPDATE plans SET listing_json=?,status=?,details_json=?,details_checked_at=?,next_detail_at=?,detail_failures=0,details_hash='old'")
+      .run(JSON.stringify(listingData), 'Withdrawn', '{}', now, now + 86400000);
+    db.db.prepare('UPDATE sources SET next_check_at=?').run(now + 86400000);
+    const result = await runTick(db, now + 1000);
+    const details = JSON.parse(db.db.prepare('SELECT details_json FROM plans').get().details_json);
+    assert.equal(result.detailError, undefined);
+    assert.equal(result.detail, '512N277V03');
+    assert.equal(details.brochureExtractionVersion, 2);
+    assert.equal(details.brochureApplicability, 'historical');
+  } finally { globalThis.fetch = originalFetch; db.db.close(); }
+});
