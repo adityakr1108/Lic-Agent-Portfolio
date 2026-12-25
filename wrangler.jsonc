@@ -2,6 +2,7 @@
   "name": "lic-policy-portfolio",
   "main": "cloudflare/src/index.js",
   "compatibility_date": "2026-12-24",
+  "previews": {},
   "routes": [{ "pattern": "policymitra.adityakr1108.tech", "custom_domain": true }],
   "secrets": {
     "required": [

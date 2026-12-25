@@ -9,6 +9,8 @@ test('repository-root and Worker configurations target the same resources', () =
   assert.equal(root.main, 'cloudflare/' + worker.main);
   assert.equal(root.assets.directory, './cloudflare/assets');
   assert.equal(root.d1_databases[0].migrations_dir, 'cloudflare/migrations');
+  assert.deepEqual(root.previews, {});
+  assert.deepEqual(worker.previews, {});
   const normalized = structuredClone(root);
   normalized.main = worker.main;
   normalized.assets.directory = worker.assets.directory;

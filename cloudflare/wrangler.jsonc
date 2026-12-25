@@ -4,6 +4,7 @@
   "routes": [{ "pattern": "policymitra.adityakr1108.tech", "custom_domain": true }],
   "main": "src/index.js",
   "compatibility_date": "2026-12-24",
+  "previews": {},
   "secrets": {
     "required": [
       "GMAIL_ENCRYPTION_KEY",
