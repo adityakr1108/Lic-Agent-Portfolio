@@ -5,6 +5,7 @@
   "scripts": {
     "build": "node build-assets.js",
     "dev": "npm run build && wrangler dev --test-scheduled",
+    "dev:local": "npm run migrate:local && npm run dev",
     "test": "node --test",
     "deploy": "node check-deploy.js && npm run build && wrangler deploy",
     "deploy:ci": "node check-deploy.js && npm run migrate:remote && npm run deploy",

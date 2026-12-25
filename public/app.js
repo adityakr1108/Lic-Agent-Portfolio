@@ -339,15 +339,22 @@ function activityTable(rows) {
     + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan')
     + '<div class="toolbar">' + [['all','All activity'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
       '<button class="secondary" data-action="activity-kind" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + label + '</button>').join('') + '</div>'
-    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy number</th><th>Plan / term</th><th>Due date / month</th><th>Premium</th><th>Commission</th><th>Activity type</th><th>Details</th></tr></thead><tbody>'
+    + (rows.length ? '<div class="activity-card-grid">'
       + rows.map(r => {
         const f = r.fields || {};
         const commission = f.estimatedCommission != null && f.estimatedCommission !== '' ? 'Est. ' + amount(f.estimatedCommission) : amount(f.commissionAmount);
-        return '<tr><td>' + value(f.clientName || f.description) + '</td><td>' + value(f.policyNumber) + '</td><td>' + value(f.planTerm) + '</td><td>'
-          + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</td><td>' + amount(f.paidAmount ?? f.premiumAmount) + '</td><td>'
-          + commission + '</td><td>' + value(r.type) + '</td><td><button class="text-button" data-entry="' + esc(r.id) + '">Details</button></td></tr>';
+        return '<article class="activity-card">'
+          + '<div class="activity-card-head"><div class="activity-client"><span class="activity-client-label">CLIENT</span><h3>' + value(f.clientName || f.description) + '</h3></div>'
+          + '<span class="activity-type">' + value(r.type) + '</span></div>'
+          + '<div class="activity-card-facts"><div class="activity-fact"><span>Policy number</span><strong class="activity-policy">' + value(f.policyNumber) + '</strong></div>'
+          + '<div class="activity-fact"><span>Plan / term</span><strong>' + value(f.planTerm) + '</strong></div>'
+          + '<div class="activity-fact activity-due"><span>Due date / month</span><strong>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</strong></div></div>'
+          + '<div class="activity-card-amounts"><div><span>Premium</span><strong>' + amount(f.paidAmount ?? f.premiumAmount) + '</strong></div>'
+          + '<div><span>Commission</span><strong>' + commission + '</strong></div></div>'
+          + '<div class="activity-card-foot"><button class="text-button" data-entry="' + esc(r.id) + '" aria-label="View details for ' + value(f.clientName || f.description) + '">View details ' + icon('arrow') + '</button></div>'
+          + '</article>';
       }).join('')
-      + '</tbody></table></div>' : '<div class="empty">No payment activity found.</div>') + '</section>';
+      + '</div>' : '<div class="empty">No payment activity found.</div>') + '</section>';
 }
 function openActivity(id) {
   const entry = (portfolio.activity || []).find(r => r.id === id);
@@ -373,11 +380,19 @@ function customers() {
     return heading('Clients', 'Search and manage client portfolios and policies.', entryActions())
       + '<section class="panel"><div class="panel-head"><div><h2>Client portfolios</h2><p>' + (portfolio.total == null ? 'Imported client records' : esc(portfolio.total.toLocaleString()) + ' matching clients') + '</p></div></div>'
       + portfolioSearch('client-search', clientQuery, 'Search client name, ID or policy number')
-      + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy numbers</th><th>Due date / month</th><th>Policies</th><th></th></tr></thead><tbody>'
-        + portfolio.clients.map(c => '<tr tabindex="0" role="button" data-client="' + esc(c.id) + '"><td>' + esc(c.clientName) + '</td><td>'
-          + esc(c.policies.map(p => p.policyNumber).join(', ') || '—') + '</td><td>'
-          + esc(c.policies.map(p => p.dueDate || p.dueMonth).filter(Boolean).join(', ') || '—') + '</td><td>' + c.policies.length + '</td><td>Open</td></tr>').join('')
-      + '</tbody></table></div>' : '<div class="empty">' + (clientQuery ? 'No clients match your search.' : 'No client portfolios yet. Check Gmail sync in your profile.') + '</div>') + '</section>'
+      + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="client-card-grid">'
+        + portfolio.clients.map(c => {
+          const policies = c.policies || [];
+          const due = [...new Set(policies.map(p => p.dueDate || p.dueMonth).filter(Boolean))];
+          return '<article class="client-card"><div class="client-card-head"><div class="client-avatar">' + esc(initials(c.clientName)) + '</div>'
+            + '<div class="client-identity"><span>CLIENT PORTFOLIO</span><h3>' + esc(c.clientName) + '</h3><p>' + (c.clientId ? 'Client ID · ' + esc(c.clientId) : 'Client ID not recorded') + '</p></div>'
+            + '<span class="client-policy-count">' + policies.length + (policies.length === 1 ? ' policy' : ' policies') + '</span></div>'
+            + '<div class="client-card-body"><div class="client-card-label">POLICY NUMBERS</div>'
+            + (policies.length ? '<div class="client-policy-list">' + policies.map(p => '<span class="client-policy-chip">' + esc(p.policyNumber || 'Number unavailable') + '</span>').join('') + '</div>' : '<p class="client-card-empty">No policy numbers recorded</p>')
+            + '<div class="client-due-row"><span>Due date / month</span><strong>' + esc(due.join(' · ') || '—') + '</strong></div></div>'
+            + '<div class="client-card-foot"><button class="text-button" data-client="' + esc(c.id) + '" aria-label="Open portfolio for ' + esc(c.clientName) + '">Open portfolio ' + icon('arrow') + '</button></div></article>';
+        }).join('')
+      + '</div>' : '<div class="empty">' + (clientQuery ? 'No clients match your search.' : 'No client portfolios yet. Check Gmail sync in your profile.') + '</div>') + '</section>'
       + '<div class="toolbar"><button class="secondary" data-action="clients-prev" ' + (portfolio.offset ? '' : 'disabled') + '>Previous</button>'
       + '<button class="secondary" data-action="clients-next" ' + (portfolio.more ? '' : 'disabled') + '>Next</button></div>';
   }

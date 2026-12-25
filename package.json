@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.js",
+    "start": "npm --prefix cloudflare run dev:local",
+    "start:node": "node --env-file-if-exists=.env server.js",
     "build": "npm ci --prefix cloudflare --no-audit --no-fund && npm --prefix cloudflare run build",
     "deploy": "npm --prefix cloudflare run deploy:ci",
     "test": "node --test",

@@ -1,19 +1,21 @@
 # PolicyMitra
 
-For the deployable Cloudflare Worker, signup, Google sign-in, D1 pipelines and GitHub Actions setup, see [cloudflare/README.md](cloudflare/README.md). The Node server below is a separate local prototype.
+The app runs on the Cloudflare Worker backend locally and in production. For Worker configuration, OAuth setup, D1 pipelines and deployment, see [cloudflare/README.md](cloudflare/README.md). A separate legacy Node prototype remains available with `npm run start:node`.
 
 An independent insurance-agent workspace for reviewing client policy records and premium notifications. The initial dashboard uses clearly labeled sample records. Connect an authorized Gmail account to import matching notifications. PolicyMitra is not an official LIC website or service.
 
 ## Run locally
 
-Install Node.js 24 or newer, then run from this folder.
+Install Node.js 24 or newer, install the Worker dependencies, then run from this folder:
 
 ```powershell
 npm install
+npm ci --prefix cloudflare
+Copy-Item cloudflare/.dev.vars.example cloudflare/.dev.vars
 npm start
 ```
 
-Open http://localhost:3000. Run `npm test` to check the sample data, notification parser and catalog extraction.
+`npm start` applies local D1 migrations and starts Wrangler at http://localhost:8787. Add your local Google OAuth credentials and other required values to `cloudflare/.dev.vars` before using sign-in or Gmail. Keep that file private and untracked. Register both localhost callback URLs from [cloudflare/README.md](cloudflare/README.md) in Google Cloud. Run `npm test` to check the sample data, notification parser and catalog extraction.
 
 ## Policy schemes
 
@@ -24,16 +26,6 @@ The catalog refreshes on startup when it is missing or more than 24 hours old, a
 The source is [LIC Insurance Plans](https://licindia.in/insurance-plan) and its linked category pages, including the [withdrawn archive](https://licindia.in/web/guest/withdrawn-plans), [pension and group products](https://licindia.in/pension-group-schemes-new-product) and [pension and group archive](https://licindia.in/pension-group-schemes-withdrawn-products). GIFT City listings may have no individual document link. Some archived documents have no listed UIN. Withdrawn versions are retained for reference and should not be presented as available for new sale.
 
 Payment details link to a scheme when a matching UIN, unambiguous listed plan number, or exact normalized plan name is available. A match does not verify the customer’s policy. Confirm the UIN and issue date against the actual policy document.
-
-## Connect Gmail
-
-1. In Google Cloud, create or select a project and enable the Gmail API.
-2. Configure the OAuth consent screen. For a testing app, add the intended Google account as a test user.
-3. Create an OAuth client of type **Web application**. Add `http://localhost:3000/auth/google/callback` as an authorized redirect URI.
-4. Copy `.env.example` to `.env` and enter the client ID and client secret. The default query is `from:automailer.sdc@licindia.com`.
-5. Restart with `npm start`, select **Connect Gmail**, authorize the intended account, and select **Sync Gmail**.
-
-If you change the port, update the redirect URI in both Google Cloud and `.env`. The local prototype reads at most 200 matching messages and does not extract PDF attachments. The Cloudflare importer supports scheduled PDF extraction and durable storage.
 
 ## Data and limitations
 

@@ -120,7 +120,12 @@ function state(session) {
 const files = new Map([
   ['/', ['public/index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']],
-  ['/styles.css', ['public/styles.css', 'text/css; charset=utf-8']]
+  ['/styles.css', ['public/styles.css', 'text/css; charset=utf-8']],
+  ['/theme.css', ['public/theme.css', 'text/css; charset=utf-8']],
+  ['/brand-mark.svg', ['public/brand-mark.svg', 'image/svg+xml']],
+  ['/brand-mark-120.png', ['public/brand-mark-120.png', 'image/png']],
+  ['/privacy.html', ['public/privacy.html', 'text/html; charset=utf-8']],
+  ['/terms.html', ['public/terms.html', 'text/html; charset=utf-8']]
 ]);
 http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');

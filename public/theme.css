@@ -67,6 +67,45 @@ button:focus-visible, input:focus-visible, select:focus-visible, tr:focus-visibl
 .panel-head h2 { color: var(--ink); font-size: 21px; letter-spacing: -.65px; }
 .panel-head p { color: var(--muted); font-size: 13px; }
 .panel > .toolbar { padding: 0 22px; }
+.activity-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 16px 22px 22px; }
+.activity-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: #fff; box-shadow: 0 2px 8px #183c4808; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.activity-card:hover { border-color: #a8cbc5; box-shadow: 0 7px 20px #183c4810; transform: translateY(-1px); }
+.activity-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 17px 14px; border-bottom: 1px solid #edf2f3; }
+.activity-client { min-width: 0; }
+.activity-client-label, .activity-fact > span, .activity-card-amounts > div > span { display: block; color: #6c818a; font-size: 10px; font-weight: 750; letter-spacing: .8px; text-transform: uppercase; }
+.activity-client h3 { margin: 4px 0 0; color: var(--ink); font-size: 16px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
+.activity-type { flex: 0 0 auto; max-width: 48%; padding: 6px 9px; border: 1px solid #cce6df; border-radius: 999px; background: #edf8f5; color: #17665e; font-size: 11px; font-weight: 650; line-height: 1.25; text-align: center; }
+.activity-card-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding: 14px 17px; }
+.activity-fact { min-width: 0; padding: 10px 11px; border-radius: 10px; background: #f5f8f8; }
+.activity-fact strong { display: block; margin-top: 4px; color: #24434e; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.activity-fact .activity-policy { letter-spacing: .25px; }
+.activity-fact.activity-due { grid-column: 1 / -1; }
+.activity-card-amounts { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding: 0 17px 14px; }
+.activity-card-amounts > div { min-width: 0; padding: 11px 12px; border: 1px solid #d9ece7; border-radius: 10px; background: #f0f8f6; }
+.activity-card-amounts strong { display: block; margin-top: 5px; color: #126c65; font-size: clamp(15px,1.3vw,18px); line-height: 1.25; font-weight: 750; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.activity-card-foot { display: flex; justify-content: flex-end; padding: 11px 17px; border-top: 1px solid #edf2f3; }
+.activity-card-foot .text-button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; font-size: 13px; font-weight: 700; }
+.activity-card-foot .icon { width: 15px; height: 15px; }
+.client-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 16px 22px 22px; }
+.client-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: #fff; box-shadow: 0 2px 8px #183c4808; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.client-card:hover { border-color: #a8cbc5; box-shadow: 0 7px 20px #183c4810; transform: translateY(-1px); }
+.client-card-head { display: flex; align-items: center; gap: 12px; padding: 16px 17px; border-bottom: 1px solid #edf2f3; }
+.client-avatar { display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 13px; background: #e1f3ef; color: #17665e; font-size: 13px; font-weight: 750; }
+.client-identity { min-width: 0; flex: 1; }
+.client-identity > span, .client-card-label { display: block; color: #6c818a; font-size: 10px; font-weight: 750; letter-spacing: .8px; }
+.client-identity h3 { margin: 3px 0 1px; color: var(--ink); font-size: 16px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
+.client-identity p { margin: 0; color: #6c818a; font-size: 12px; }
+.client-policy-count { flex: 0 0 auto; padding: 6px 9px; border: 1px solid #d9e6e8; border-radius: 999px; background: #f4f8f8; color: #405e68; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.client-card-body { padding: 15px 17px; }
+.client-policy-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.client-policy-chip { display: inline-flex; align-items: center; min-height: 29px; max-width: 100%; padding: 5px 9px; border: 1px solid #dce8eb; border-radius: 8px; background: #f7fafb; color: #24434e; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.client-card-empty { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.client-due-row { display: grid; gap: 4px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf2f3; }
+.client-due-row span { color: #6c818a; font-size: 11px; }
+.client-due-row strong { color: #24434e; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.client-card-foot { display: flex; justify-content: flex-end; padding: 10px 17px; border-top: 1px solid #edf2f3; }
+.client-card-foot .text-button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; font-size: 13px; font-weight: 700; }
+.client-card-foot .icon { width: 15px; height: 15px; }
 th { background: #edf4f5; color: #48616c; font-size: 12px; font-weight: 650; }
 td { color: #294650; border-color: #e9f0f2; padding-top: 15px; padding-bottom: 15px; }
 tbody tr:hover { background: #f2f9f7; }
@@ -192,7 +231,18 @@ tbody tr:hover { background: #f2f9f7; }
   .stat-value { font-size: 24px; }
   .panel-head { padding: 16px; }
   .panel > .toolbar { padding: 0 15px; }
+  .activity-card-grid, .client-card-grid { gap: 11px; padding: 14px 15px 16px; }
   .drawer { padding: 18px; }
+}
+@media (max-width: 600px) {
+  .activity-card-grid, .client-card-grid { grid-template-columns: 1fr; }
+  .activity-card-head { padding: 14px; }
+  .activity-card-facts { padding: 12px 14px; }
+  .activity-card-amounts { padding: 0 14px 12px; }
+  .activity-card-foot { padding: 9px 14px; }
+  .client-card-head { padding: 14px; }
+  .client-card-body { padding: 13px 14px; }
+  .client-card-foot { padding: 9px 14px; }
 }
 @media (max-width: 600px) {
   .table-scroll { overflow: visible; padding: 0 12px 12px; }
