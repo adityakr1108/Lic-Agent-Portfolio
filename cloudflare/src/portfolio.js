@@ -392,26 +392,65 @@ export async function portfolioRoute(request, env, agent) {
   if (path === '/api/portfolio/activity' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(10000000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
     const type = { commission: 'Commission bill', premium: 'Premium due list' }[url.searchParams.get('kind')];
-    const sort = url.searchParams.get('sort') === 'oldest' ? 'ASC' : 'DESC';
+    const sort = new Set(['oldest', 'name-asc', 'name-desc', 'premium-asc', 'premium-desc', 'due-asc', 'due-desc', 'plan-asc', 'plan-desc']).has(url.searchParams.get('sort'))
+      ? url.searchParams.get('sort') : 'newest';
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
         WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) ${type ? 'AND r.report_type=?' : ''}
-        ORDER BY e.received_at ${sort},e.id ${sort} LIMIT 41 OFFSET ?`, agent, ...(type ? [type] : []), offset);
+        ORDER BY e.received_at DESC,e.id DESC`, agent, ...(type ? [type] : []));
     const query = text(url.searchParams.get('q'), 120).toLowerCase();
-    const decoded = await Promise.all(rows.slice(0, 40).map(async (e, index) => {
+    const decoded = await Promise.all(rows.map(async e => {
       const data = JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id));
       if (!isClientActivity(data.fields || {}, e.report_type)) return null;
       const fields = activityFields(data.fields || {}, e.report_type);
       if (query && ![fields.clientName, fields.policyNumber, fields.planTerm, fields.planName,
         fields.dueDate, fields.dueMonth, fields.reportDueDate, e.report_type].some(v =>
           String(v ?? '').toLowerCase().includes(query))) return null;
-      return { index, entry: { ...data, id: e.id, messageId: e.message_id, receivedAt: e.received_at, type: e.report_type,
-        fields: activityFields(data.fields || {}, e.report_type) } };
+      return { entry: { ...data, id: e.id, messageId: e.message_id, receivedAt: e.received_at, type: e.report_type, fields } };
     }));
-    const clients = decoded.filter(Boolean);
-    const nextOffset = clients.length > 20 ? offset + clients[20].index : rows.length > 40 ? offset + 40 : null;
-    return reply({ entries: clients.slice(0, 20).map(item => item.entry), more: nextOffset !== null, nextOffset });
+    const entries = decoded.filter(Boolean).map(item => item.entry);
+    const textValue = value => String(value ?? '').trim();
+    const amountValue = value => {
+      const raw = textValue(value);
+      if (!raw) return null;
+      const parsed = Number(raw.replace(/[^\d.-]/g, ''));
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    const compareText = (leftValue, rightValue, direction) => {
+      const left = textValue(leftValue), right = textValue(rightValue);
+      if (!left || !right) return left ? -1 : right ? 1 : 0;
+      return direction * left.localeCompare(right, 'en', { sensitivity: 'base', numeric: true });
+    };
+    const dateValue = value => {
+      const s = textValue(value);
+      let match = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      match = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+      if (match) return Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+      match = s.match(/^(\d{4})-(\d{1,2})$/) || s.match(/^(\d{1,2})\/(\d{4})$/);
+      if (match) return match[0].includes('/') ? Date.UTC(Number(match[2]), Number(match[1]) - 1, 1) : Date.UTC(Number(match[1]), Number(match[2]) - 1, 1);
+      const parsed = Date.parse(s);
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    const missingLast = (a, b, direction) => a == null ? (b == null ? 0 : 1) : b == null ? -1 : direction * (a - b);
+    if (sort === 'name-asc' || sort === 'name-desc') {
+      const direction = sort === 'name-asc' ? 1 : -1;
+      entries.sort((a, b) => compareText(a.fields.clientName || a.fields.description, b.fields.clientName || b.fields.description, direction) || b.receivedAt - a.receivedAt);
+    } else if (sort === 'premium-asc' || sort === 'premium-desc') {
+      const direction = sort === 'premium-asc' ? 1 : -1;
+      entries.sort((a, b) => missingLast(amountValue(a.fields.paidAmount ?? a.fields.premiumAmount), amountValue(b.fields.paidAmount ?? b.fields.premiumAmount), direction) || b.receivedAt - a.receivedAt);
+    } else if (sort === 'due-asc' || sort === 'due-desc') {
+      const direction = sort === 'due-asc' ? 1 : -1;
+      entries.sort((a, b) => missingLast(dateValue(a.fields.reportDueDate || a.fields.dueDate || a.fields.dueMonth), dateValue(b.fields.reportDueDate || b.fields.dueDate || b.fields.dueMonth), direction) || b.receivedAt - a.receivedAt);
+    } else if (sort === 'plan-asc' || sort === 'plan-desc') {
+      const direction = sort === 'plan-asc' ? 1 : -1;
+      entries.sort((a, b) => compareText(a.fields.planName || a.fields.planTerm, b.fields.planName || b.fields.planTerm, direction) || b.receivedAt - a.receivedAt);
+    } else if (sort === 'oldest') entries.sort((a, b) => a.receivedAt - b.receivedAt || a.id.localeCompare(b.id));
+    else entries.sort((a, b) => b.receivedAt - a.receivedAt || b.id.localeCompare(a.id));
+    const pageEntries = entries.slice(offset, offset + 20);
+    const nextOffset = offset + 20 < entries.length ? offset + 20 : null;
+    return reply({ entries: pageEntries, more: nextOffset !== null, nextOffset });
   }
   if (path === '/api/portfolio/summary' && request.method === 'GET') {
     const today = new Date().toISOString().slice(0, 10);

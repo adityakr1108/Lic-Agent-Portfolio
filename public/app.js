@@ -360,6 +360,13 @@ function payments() {
 }
 function activityTable(rows) {
   const kind = portfolio.activityKind || 'all';
+  const activitySortOptions = [
+    ['newest', 'Recently added'], ['oldest', 'Oldest added'],
+    ['name-asc', 'Client name · A to Z'], ['name-desc', 'Client name · Z to A'],
+    ['premium-asc', 'Premium · Low to high'], ['premium-desc', 'Premium · High to low'],
+    ['due-asc', 'Due date · Soonest first'], ['due-desc', 'Due date · Latest first'],
+    ['plan-asc', 'Plan · A to Z'], ['plan-desc', 'Plan · Z to A']
+  ];
   const value = v => v == null || v === '' ? '—' : esc(v);
   const amount = v => {
     if (v == null || v === '') return '—';
@@ -367,10 +374,12 @@ function activityTable(rows) {
     return Number.isFinite(n) ? esc(money(n)) : esc(v);
   };
   return '<section class="panel"><div class="panel-head"><div><h2>Payment activity</h2><p>Premiums and commissions by policy.</p></div></div>'
+    + '<div class="activity-controls"><div class="activity-control-row">'
     + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan')
-    + '<div class="toolbar">' + [['all','All activity'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
-      '<button class="secondary" data-action="activity-kind" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + label + '</button>').join('') + '</div>'
-    + '<label class="portfolio-sort">Sort by <select id="activity-sort"><option value="newest" ' + (activitySort === 'newest' ? 'selected' : '') + '>Newest first</option><option value="oldest" ' + (activitySort === 'oldest' ? 'selected' : '') + '>Oldest first</option></select></label>'
+    + '<label class="activity-sort-control"><span>Sort payments by</span><select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
+      '<option value="' + value + '" ' + (activitySort === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label></div>'
+    + '<div class="activity-kind-filter" aria-label="Filter payment activity">' + [['all','All activity'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
+      '<button class="secondary" data-action="activity-kind" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + label + '</button>').join('') + '</div></div>'
     + (rows.length ? '<div class="activity-card-grid">'
       + rows.map(r => {
         const f = r.fields || {};
