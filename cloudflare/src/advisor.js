@@ -143,6 +143,7 @@ async function calculatePlanEstimate(needs, planNo) {
   const pageUrl = 'https://www.licpremiumcalculator.in/' + slug;
   const endpoint = 'https://www.licpremiumcalculator.in/ajax/' + slug;
   for (let attempt = 0; attempt < 2; attempt++) {
+    let stage = 'provider-page-request';
     try {
       const page = await fetch(pageUrl, { signal: AbortSignal.timeout(7000), headers: { Accept: 'text/html', 'Cache-Control': 'no-cache' } });
       if (page.status === 429 || page.status >= 500) {
@@ -151,6 +152,7 @@ async function calculatePlanEstimate(needs, planNo) {
         return null;
       }
       if (!page.ok) { console.warn('Premium calculator page returned HTTP ' + page.status + ' for plan ' + code); return null; }
+      stage = 'provider-page-response';
       const html = await page.text();
       const attr = (tag, name) => tag.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*[\"']([^\"']*)[\"']", 'i'))?.[1];
       const tags = html.match(/<(?:meta|input)\b[^>]*>/gi) || [];
@@ -234,6 +236,7 @@ async function calculatePlanEstimate(needs, planNo) {
         }
         formFields[input.name] = input.value;
       }
+      stage = 'provider-estimate-request';
       const response = await fetch(endpoint, {
         method: 'POST', signal: AbortSignal.timeout(10000),
         headers: { Accept: 'application/json, text/javascript, */*; q=0.01', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
@@ -247,6 +250,7 @@ async function calculatePlanEstimate(needs, planNo) {
         return null;
       }
       if (!response.ok) { console.warn('Premium calculator API returned HTTP ' + response.status + ' for plan ' + code); return null; }
+      stage = 'provider-estimate-response';
       const result = await response.json();
       const data = result?.success === true && String(result?.data?.planCode) === code ? result.data : null;
       if (!data) { console.warn('Premium calculator returned an unexpected response for plan ' + code); return null; }
@@ -280,8 +284,12 @@ async function calculatePlanEstimate(needs, planNo) {
         ridersIncluded: { pwb: data.isPwbOpted === true, addb: data.isAddbOpted === true, term: termRiderIncluded },
         notices: Array.isArray(data.notices) ? data.notices.map(value => clip(value, 240)).slice(0, 5) : [],
         calculatedAt: clip(data.calculatedAt, 40), source: pageUrl };
-    } catch {
-      if (attempt === 1) { console.warn('Premium calculator request failed for plan ' + code); return null; }
+    } catch (error) {
+      if (attempt === 1) {
+        const errorName = typeof error?.name === 'string' ? error.name.slice(0, 40) : 'Error';
+        console.warn('Premium calculator ' + stage + ' failed for plan ' + code + ' (' + errorName + ')');
+        return null;
+      }
       await new Promise(resolve => setTimeout(resolve, 300));
     }
   }
