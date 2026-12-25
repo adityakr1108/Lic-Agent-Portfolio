@@ -113,6 +113,7 @@ export async function advisorRoute(request, env) {
     return reply({ error: 'Enter valid age and needs details.' }, 400);
   }
 
+  let phase = 'catalog';
   try {
     const allRows = (await env.DB.prepare("SELECT id,name,plan_no,uin,category,status,listing_json,details_json FROM plans WHERE status='Listed' ORDER BY category,name").all()).results || [];
     const needs = { age, goal, sumAssured, term, annualBudget, mode, benefits };
@@ -135,6 +136,7 @@ export async function advisorRoute(request, env) {
         { role: 'user', content: JSON.stringify({ anonymousNeeds: { entryAgeYears: age, primaryGoal: goal, desiredSumAssuredRupees: sumAssured, preferredTermYears: term, annualPremiumBudgetRupees: annualBudget, premiumMode: mode, benefitPreferences: benefits }, candidatePlans: candidateData.map(({ context, exactPremiums }) => promptPlan(context, exactPremiums)) }) }
       ]
     };
+    phase = 'xai';
     const response = await fetch('https://api.x.ai/v1/responses', {
       method: 'POST', signal: AbortSignal.timeout(30000),
       headers: { Authorization: 'Bearer ' + env.XAI_API_KEY, 'Content-Type': 'application/json' },
@@ -142,6 +144,7 @@ export async function advisorRoute(request, env) {
     });
     if (!response.ok) {
       const status = response.status;
+      console.warn('Plan advisor xAI upstream returned HTTP ' + status);
       if (status === 401) return reply({ error: 'xAI rejected XAI_API_KEY (HTTP 401). Check that the secret contains a valid xAI API key.' }, 502);
       if (status === 403) return reply({ error: 'xAI denied this request (HTTP 403). Check your xAI account and model access.' }, 502);
       if (status === 404) return reply({ error: 'xAI did not recognize the configured model or endpoint (HTTP 404).' }, 502);
@@ -155,6 +158,7 @@ export async function advisorRoute(request, env) {
     if (!answer) return reply({ error: 'Grok returned an empty plan review. Please try again.' }, 502);
     return reply({ answer, plans: candidateData.map(({ row, context, exactPremiums }) => ({ id: row.id, name: row.name, planNo: row.plan_no, uin: row.uin, category: row.category, brochure: context.brochure, sources: context.sources, exactPremiums, samplePremiums: context.premiumExamples.slice(0, 6) })) });
   } catch {
+    console.error('Plan advisor failed during ' + phase);
     return reply({ error: 'The plan review service is temporarily unavailable. Please try again.' }, 502);
   }
 }
