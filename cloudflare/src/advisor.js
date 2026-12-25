@@ -130,6 +130,10 @@ const externalCalculatorPlans = {
   '721': 'lic-new-moneyback-25-years-721', '733': 'lic-jeevan-lakshya-733', '736': 'lic-jeevan-labh-736',
   '745': 'lic-jeevan-umang-745', '883': 'lic-jeevan-utsav-single-premium-plan-883'
 };
+const externalCalculatorRiders = {
+  '714': ['adbd', 'term', 'pwb'], '715': ['adbd', 'term'], '720': ['adbd', 'term'], '721': ['adbd', 'term'],
+  '733': ['adbd', 'term'], '736': ['adbd', 'term', 'pwb'], '745': ['adbd', 'term', 'pwb'], '883': ['adbd', 'term']
+};
 
 async function calculatePlanEstimate(needs, planNo) {
   const code = String(planNo || '').replace(/\D/g, '');
@@ -186,7 +190,38 @@ async function calculatePlanEstimate(needs, planNo) {
         }
         formFields[periodField] = String(needs.calculatorPeriod);
       }
-      if (code === '714') Object.assign(formFields, { adbd: '0', fage: '' });
+      if (code === '714') Object.assign(formFields, { adbd: '0', fage: needs.proposerAge == null ? '' : String(needs.proposerAge) });
+      else if (needs.proposerAge != null) formFields.fage = String(needs.proposerAge);
+      const selectedRiders = needs.riders || {};
+      const riderPatterns = {
+        adbd: /(?:AD\s*(?:&|and)\s*DB|accidental.{0,35}(?:death|disability))/i,
+        term: /term\s+(?:assurance\s+)?rider/i,
+        pwb: /(?:\bPWB\b|premium\s+waiver)/i
+      };
+      const riderInputs = [...html.matchAll(/<input\b[^>]*type=["']checkbox["'][^>]*>/gi)].map(([, tag]) => {
+        const name = attr(tag, 'name'), id = attr(tag, 'id');
+        if (!name) return null;
+        let label = '';
+        if (id) {
+          const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const associated = html.match(new RegExp('<label\\b[^>]*for=(?:"|\\x27)' + escapedId + '(?:"|\\x27)[^>]*>([\\s\\S]*?)<\\/label>', 'i'));
+          if (associated) label = associated[1];
+        }
+        if (!label) {
+          const inputIndex = html.indexOf(tag);
+          label = html.slice(inputIndex, inputIndex + 500);
+        }
+        return { name, value: attr(tag, 'value') || '1', label: label.replace(/<[^>]*>/g, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ') };
+      }).filter(Boolean);
+      for (const [key, pattern] of Object.entries(riderPatterns)) {
+        if (!selectedRiders[key]) continue;
+        const input = riderInputs.find(item => pattern.test(item.label) || pattern.test(item.name));
+        if (!input) {
+          console.warn('Requested rider input was not found for plan ' + code + ': ' + key);
+          return null;
+        }
+        formFields[input.name] = input.value;
+      }
       const response = await fetch(endpoint, {
         method: 'POST', signal: AbortSignal.timeout(10000),
         headers: { Accept: 'application/json, text/javascript, */*; q=0.01', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
@@ -207,7 +242,10 @@ async function calculatePlanEstimate(needs, planNo) {
       const hasAmount = amountKeys.some(key => data[key] != null && Number.isFinite(Number(data[key])) && Number(data[key]) >= 0);
       if (!hasAmount || (data.age != null && Number(data.age) !== needs.age)
         || (data.term != null && ['714', '715', '720', '721', '733', '736'].includes(code) && Number.isInteger(needs.term) && Number(data.term) !== needs.term)
-        || (data.sumAssured != null && Number(data.sumAssured) !== needs.sumAssured)) {
+        || (data.sumAssured != null && Number(data.sumAssured) !== needs.sumAssured)
+        || (needs.riders?.adbd && data.isAddbOpted !== true)
+        || (needs.riders?.term && data.isTermRiderOpted !== true)
+        || (needs.riders?.pwb && data.isPwbOpted !== true)) {
         console.warn('Premium calculator response did not match inputs for plan ' + code);
         return null;
       }
@@ -220,6 +258,10 @@ async function calculatePlanEstimate(needs, planNo) {
         totalPaidPremium: amountOrNull('totalPaidPremium'), deathSumAssured: amountOrNull('deathSumAssured'),
         maturityAmount: amountOrNull('maturityAmount'), bonusAmount: amountOrNull('bonusAmount'), fabAmount: amountOrNull('fabAmount'),
         guaranteedAddition: amountOrNull('guaranteedAddition'), yearlyIncome: amountOrNull('yearlyIncome'), gstIncluded: data.gstIncluded === true,
+        proposerAge: data.proposerAge != null && Number.isFinite(Number(data.proposerAge)) ? Number(data.proposerAge) : null,
+        currency: clip(data.currency || 'INR', 8), isTermRider: data.isTermRider === true,
+        isPwbOpted: data.isPwbOpted === true, isAddbOpted: data.isAddbOpted === true,
+        isTermRiderOpted: data.isTermRiderOpted === true,
         ridersIncluded: { pwb: data.isPwbOpted === true, addb: data.isAddbOpted === true, term: data.isTermRiderOpted === true },
         notices: Array.isArray(data.notices) ? data.notices.map(value => clip(value, 240)).slice(0, 5) : [],
         calculatedAt: clip(data.calculatedAt, 40), source: pageUrl };
@@ -248,14 +290,22 @@ export async function premiumCalculatorRoute(request, env) {
   const age = Number(input.age), sumAssured = Number(input.sumAssured);
   const term = input.term === '' || input.term == null ? null : Number(input.term);
   const calculatorPeriod = input.calculatorPeriod === '' || input.calculatorPeriod == null ? null : Number(input.calculatorPeriod);
+  const proposerAge = input.proposerAge === '' || input.proposerAge == null ? null : Number(input.proposerAge);
+  const riders = {
+    adbd: input.riders?.adbd === true,
+    term: input.riders?.term === true,
+    pwb: input.riders?.pwb === true
+  };
+  const unsupportedRider = Object.entries(riders).some(([key, enabled]) => enabled && !externalCalculatorRiders[planCode]?.includes(key));
   if (!externalCalculatorPlans[planCode] || !Number.isInteger(age) || age < 0 || age > 100
     || !Number.isFinite(sumAssured) || sumAssured <= 0 || sumAssured > 1000000000
     || (['714', '715', '720', '721', '733', '736'].includes(planCode) && (!Number.isInteger(term) || term < 1 || term > 100))
     || (planCode === '745' && ![15, 20, 25, 30].includes(calculatorPeriod))
-    || (planCode === '883' && (!Number.isInteger(calculatorPeriod) || calculatorPeriod < 7 || calculatorPeriod > 17))) {
+    || (planCode === '883' && (!Number.isInteger(calculatorPeriod) || calculatorPeriod < 7 || calculatorPeriod > 17))
+    || unsupportedRider || (riders.pwb && (!Number.isInteger(proposerAge) || proposerAge < 18 || proposerAge > 100))) {
     return reply({ error: 'Enter valid age, sum assured, and the required plan term or period.' }, 400);
   }
-  const estimate = await calculatePlanEstimate({ age, sumAssured, term, calculatorPeriod }, planCode);
+  const estimate = await calculatePlanEstimate({ age, sumAssured, term, calculatorPeriod, proposerAge, riders }, planCode);
   if (!estimate) return reply({ error: 'The independent calculator did not return a matching estimate. Check the inputs or try again later.' }, 502);
   return reply({ estimate });
 }
