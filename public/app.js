@@ -346,10 +346,9 @@ function portfolioSearch(id, value, placeholder) {
 }
 function payments() {
   if (state.cloud && state.connected) {
-    return heading('Payments and commissions', 'Premium and commission activity across your portfolio.')
+    return heading('Commission bills', 'Browse commission records across your clients and policies.')
       + activityTable(portfolio.activity || [])
-      + '<div class="toolbar"><span class="detail-copy">Page ' + ((portfolio.activityHistory || []).length + 1) + '</span><button class="secondary" data-action="activity-prev" ' + ((portfolio.activityHistory || []).length ? '' : 'disabled') + '>Previous</button><button class="secondary" data-action="activity-next" ' + (portfolio.activityMore ? '' : 'disabled') + '>Next</button></div>'
-      + upcomingTable(portfolio.summary?.dueWithin30Days || []);
+      + '<div class="toolbar"><span class="detail-copy">Page ' + ((portfolio.activityHistory || []).length + 1) + '</span><button class="secondary" data-action="activity-prev" ' + ((portfolio.activityHistory || []).length ? '' : 'disabled') + '>Previous</button><button class="secondary" data-action="activity-next" ' + (portfolio.activityMore ? '' : 'disabled') + '>Next</button></div>';
   }
   const statuses = [...new Set(state.rows.map(r => r.status))];
   return heading('Payments', 'Browse and review payment notifications.')
@@ -359,7 +358,6 @@ function payments() {
     + paymentTable(filteredRows(), 'Payment activity', search ? `Results for “${esc(search)}”` : 'All available payment records');
 }
 function activityTable(rows) {
-  const kind = portfolio.activityKind || 'all';
   const activitySortOptions = [
     ['newest', 'Recently added'], ['oldest', 'Oldest added'],
     ['name-asc', 'Client name · A to Z'], ['name-desc', 'Client name · Z to A'],
@@ -373,13 +371,12 @@ function activityTable(rows) {
     const n = Number(String(v).replace(/,/g, ''));
     return Number.isFinite(n) ? esc(n < 0 ? '−₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }) : money(n)) : esc(v);
   };
-  return '<section class="panel"><div class="panel-head"><div><h2>Payment activity</h2><p>Premiums and commissions by policy.</p></div></div>'
+  return '<section class="panel"><div class="panel-head"><div><h2>Commission activity</h2><p>Commission bill records by client and policy.</p></div></div>'
     + '<div class="activity-controls"><div class="activity-control-row">'
     + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan')
-    + '<label class="activity-sort-control"><span>Sort payments by</span><select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
+    + '<label class="activity-sort-control"><span>Sort commission records by</span><select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
       '<option value="' + value + '" ' + (activitySort === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label></div>'
-    + '<div class="activity-kind-filter" aria-label="Filter payment activity">' + [['all','All activity'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
-      '<button class="secondary" data-action="activity-kind" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + label + '</button>').join('') + '</div></div>'
+    + '</div>'
     + (rows.length ? '<div class="activity-card-grid">'
       + rows.map(r => {
         const f = r.fields || {};
@@ -538,7 +535,7 @@ async function loadPortfolio(offset = 0) {
       const activityOffset = portfolio.activityOffset || 0;
       let scanOffset = activityOffset, result;
       do {
-        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&kind=' + encodeURIComponent(portfolio.activityKind || 'all') + '&sort=' + activitySort + '&q=' + encodeURIComponent(activityQuery.trim()));
+        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&sort=' + activitySort + '&q=' + encodeURIComponent(activityQuery.trim()));
         if (id !== portfolioLoadId || page !== activePage) return;
         if (result.entries.length || !result.more || result.nextOffset <= scanOffset) break;
         scanOffset = result.nextOffset;
@@ -1200,12 +1197,6 @@ document.addEventListener('click', async e => {
       portfolio.activityOffset = portfolio.activityNextOffset;
     } else if (action === 'activity-prev') portfolio.activityOffset = history.pop() || 0;
     portfolio.activityHistory = history;
-    await loadPortfolio();
-  }
-  if (action === 'activity-kind') {
-    portfolio.activityKind = e.target.closest('[data-kind]').dataset.kind;
-    portfolio.activityOffset = 0;
-    portfolio.activityHistory = [];
     await loadPortfolio();
   }
   if (action === 'clear-search') { search = ''; searchInput.value = ''; render(); }

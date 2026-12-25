@@ -391,14 +391,13 @@ export async function portfolioRoute(request, env, agent) {
   }
   if (path === '/api/portfolio/activity' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(10000000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
-    const type = { commission: 'Commission bill', premium: 'Premium due list' }[url.searchParams.get('kind')];
     const sort = new Set(['oldest', 'name-asc', 'name-desc', 'premium-asc', 'premium-desc', 'due-asc', 'due-desc', 'plan-asc', 'plan-desc']).has(url.searchParams.get('sort'))
       ? url.searchParams.get('sort') : 'newest';
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
-        WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) ${type ? 'AND r.report_type=?' : ''}
-        ORDER BY e.received_at DESC,e.id DESC`, agent, ...(type ? [type] : []));
+        WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) AND r.report_type='Commission bill'
+        ORDER BY e.received_at DESC,e.id DESC`, agent);
     const query = text(url.searchParams.get('q'), 120).toLowerCase();
     const decoded = await Promise.all(rows.map(async e => {
       const data = JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id));
