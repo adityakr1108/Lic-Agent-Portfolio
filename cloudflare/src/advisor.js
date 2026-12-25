@@ -169,6 +169,20 @@ async function calculatePlanEstimate(needs, planNo) {
         return null;
       }
 
+      if (['714', '715', '720', '721', '733', '736'].includes(code)) {
+        const termSelect = [...html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)]
+          .find(([, opening]) => attr('<select ' + opening + '>', 'name') === 'term');
+        const allowedTerms = termSelect ? [...termSelect[2].matchAll(/<option\b[^>]*value=["']([^"']+)["'][^>]*>/gi)]
+          .map(([, value]) => Number(value)).filter(value => Number.isInteger(value) && value > 0) : [];
+        if (!allowedTerms.length) {
+          console.warn('Premium calculator term options were not found for plan ' + code);
+          return null;
+        }
+        if (!allowedTerms.includes(needs.term)) {
+          return { validationError: 'Plan ' + code + ' does not offer a ' + needs.term + '-year term. Choose one of the supported terms: ' + allowedTerms.join(', ') + ' years.' };
+        }
+      }
+
       const formFields = { _token: csrfToken, age: String(needs.age), sa: String(needs.sumAssured) };
       if (['714', '715', '720', '721', '733', '736'].includes(code) && Number.isInteger(needs.term)) formFields.term = String(needs.term);
       if (code === '745' || code === '883') {
@@ -292,6 +306,8 @@ export async function premiumCalculatorRoute(request, env) {
     pwb: input.riders?.pwb === true
   };
   const unsupportedRider = Object.entries(riders).some(([key, enabled]) => enabled && !externalCalculatorRiders[planCode]?.includes(key));
+  if (planCode === '715' && (!Number.isInteger(term) || term < 15 || term > 35))
+    return reply({ error: 'Plan 715 accepts policy terms from 15 to 35 years. Enter a valid term and try again.' }, 400);
   if (!externalCalculatorPlans[planCode] || !Number.isInteger(age) || age < 0 || age > 100
     || !Number.isFinite(sumAssured) || sumAssured <= 0 || sumAssured > 1000000000
     || (['714', '715', '720', '721', '733', '736'].includes(planCode) && (!Number.isInteger(term) || term < 1 || term > 100))
@@ -301,6 +317,7 @@ export async function premiumCalculatorRoute(request, env) {
     return reply({ error: 'Enter valid age, sum assured, and the required plan term or period.' }, 400);
   }
   const estimate = await calculatePlanEstimate({ age, sumAssured, term, calculatorPeriod, proposerAge, riders }, planCode);
+  if (estimate?.validationError) return reply({ error: estimate.validationError }, 400);
   if (!estimate) return reply({ error: 'The independent calculator did not return a matching estimate. Check the inputs or try again later.' }, 502);
   return reply({ estimate });
 }
