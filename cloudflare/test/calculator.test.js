@@ -30,3 +30,13 @@ test('policy selection opens the quote calculator with the exact catalog version
   assert.match(html, /value="quote" selected/);
   assert.equal(selectCalculatorScheme(null), false);
 });
+
+test('calculator offers the catalog beyond brochure samples', () => {
+  const schemes = Array.from({ length: 12 }, (_, i) => ({
+    id: 'plan-' + i, planNo: String(800 + i), name: 'Catalog plan ' + i, status: 'Listed'
+  }));
+  selectCalculatorScheme(schemes[0]);
+  const html = calculatorPage(schemes);
+  for (const scheme of schemes) assert.ok(html.includes('value="catalog:' + scheme.id + '"'));
+  assert.match(html, /Find a plan/);
+});

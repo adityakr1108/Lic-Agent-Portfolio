@@ -16,7 +16,7 @@ const plans = {
   }
 };
 const frequencies = { yearly: ['Yearly', 1], half: ['Half-yearly', 2], quarter: ['Quarterly', 4], month: ['Monthly', 12] };
-const initial = () => ({ source: 'sample', plan: '714', age: '30', term: '25', pay: '25', sum: '200000',
+const initial = () => ({ source: 'quote', plan: '', age: '30', term: '25', pay: '25', sum: '200000',
   customPlan: '', frequency: 'yearly', basis: 'premium', base: '', rider: '', tax: '', scale: false });
 let values = initial();
 let catalogPlans = [];
@@ -29,7 +29,7 @@ function quoteOptions() {
   for (const [n, p] of Object.entries(plans)) {
     if (values.plan === n || !catalogPlans.some(r => String(r.planNo) === n)) options.push([n, n + ' · ' + p.name + ' (sample plan)']);
   }
-  return [...options, ['other', 'Other plan']];
+  return [['', 'Select a policy plan'], ...options, ['other', 'Other plan']];
 }
 export function selectCalculatorScheme(scheme) {
   if (!scheme?.id) return false;
@@ -71,15 +71,21 @@ export function calculatorPage(records) {
   if (values.source === 'quote' && values.plan.startsWith('catalog:') && !catalogPlan(values.plan)) {
     values.plan = 'other'; values.customPlan = '';
   }
+  if (values.source === 'quote' && !values.plan && catalogPlans.length) {
+    const first = catalogPlans.find(r => r.status === 'Listed') || catalogPlans[0];
+    values.plan = catalogKey(first);
+  }
   const sample = values.source === 'sample';
   const plan = plans[values.plan];
   return `<div class="page-heading"><div><h1>Premium calculator</h1><p class="subtitle">Explore LIC illustrative premiums or calculate from a verified quote.</p></div></div>
     <p class="calc-note">Fund NAV is the price per unit of a unit-linked fund. It does not determine the insurance premium. <button type="button" class="text-button" data-page="fundnav">View Fund NAV</button></p>
     ${notice ? `<p class="catalog-warning">${escape(notice)}</p>` : ''}
+    ${!sample ? `<p class="calc-note">${catalogPlans.length ? catalogPlans.length.toLocaleString('en-IN') + ' catalog versions available. Enter a verified quote for the selected plan.' : 'The LIC catalog is not available yet. The scheduled catalog import will populate this list.'}</p>` : ''}
     <div class="calc-layout"><section class="panel calc-panel"><div class="calc-section-title"><span class="calc-step">01</span><div><h2>Policy details</h2><p>Choose the source and enter the policy terms.</p></div></div>
     <form id="premium-calculator" autocomplete="off">
       <div class="calc-grid">
         ${select('source', 'Calculation source', [['sample','LIC brochure sample'], ['quote','Enter verified quote']])}
+        ${!sample ? '<label class="calc-field"><span>Find a plan</span><input id="calc-plan-search" type="search" placeholder="Search name, number or UIN"></label>' : ''}
         ${select('plan', 'Plan', sample ? Object.entries(plans).map(([n,p]) => [n, `${n} · ${p.name}`]) : quoteOptions())}
         ${!sample && values.plan === 'other' ? input('customPlan','Plan name','text','maxlength="100"') : ''}
         ${input('age','Entry age','number','min="0" max="120" step="1"')}
@@ -119,6 +125,7 @@ function resultMarkup() {
     pay = p.payTerms ? p.payTerms[p.terms.indexOf(term)] : term;
     if (!base) return '<p class="calc-note">No published sample matches these details. Choose a sample combination or switch to Enter verified quote.</p>';
   } else {
+    if (!values.plan) return '<p class="calc-note">Select a plan to continue.</p>';
     pay = Number(values.pay); frequency = values.frequency;
     if (!whole(pay) || pay > term) return '<p class="calc-note">Enter a premium paying term no longer than the policy term.</p>';
     if (values.plan === 'other' && !values.customPlan.trim()) return '<p class="calc-note">Enter the plan name from your quote.</p>';
@@ -155,6 +162,13 @@ export function bindCalculator(root) {
     root.innerHTML = calculatorPage();
     bindCalculator(root);
   };
+  form.querySelector('#calc-plan-search')?.addEventListener('input', e => {
+    const q = e.target.value.trim().toLowerCase();
+    const select = form.elements.namedItem('plan');
+    for (const option of select.options) {
+      option.hidden = Boolean(q && option.value !== 'other' && !option.textContent.toLowerCase().includes(q));
+    }
+  });
   form.addEventListener('input', e => {
     const name = e.target.name;
     if (name && values[name] !== e.target.value && values.source === 'quote'
@@ -175,12 +189,7 @@ export function bindCalculator(root) {
     if (['source','plan','basis'].includes(name)) {
       if (name === 'source' && values.source === 'sample' && !plans[values.plan]) {
         const number = String(catalogPlan(values.plan)?.planNo || '');
-        if (!plans[number]) {
-          values.source = 'quote';
-          notice = 'This plan has no published sample in the calculator. Enter a verified quote for the selected plan.';
-          redraw(); return;
-        }
-        values.plan = number;
+        values.plan = plans[number] ? number : '714';
       }
       notice = '';
       if (name === 'source' && values.source === 'quote') {

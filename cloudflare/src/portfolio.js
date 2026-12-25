@@ -381,9 +381,14 @@ export async function portfolioRoute(request, env, agent) {
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
         WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) ${type ? 'AND r.report_type=?' : ''}
         ORDER BY e.received_at DESC,e.id LIMIT 101 OFFSET ?`, agent, ...(type ? [type] : []), offset);
+    const query = text(url.searchParams.get('q'), 120).toLowerCase();
     const decoded = await Promise.all(rows.slice(0, 100).map(async (e, index) => {
       const data = JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id));
       if (!isClientActivity(data.fields || {}, e.report_type)) return null;
+      const fields = activityFields(data.fields || {}, e.report_type);
+      if (query && ![fields.clientName, fields.policyNumber, fields.planTerm, fields.planName,
+        fields.dueDate, fields.dueMonth, fields.reportDueDate, e.report_type].some(v =>
+          String(v ?? '').toLowerCase().includes(query))) return null;
       return { index, entry: { ...data, id: e.id, messageId: e.message_id, receivedAt: e.received_at, type: e.report_type,
         fields: activityFields(data.fields || {}, e.report_type) } };
     }));
@@ -408,16 +413,22 @@ export async function portfolioRoute(request, env, agent) {
   if (path === '/api/portfolio/clients' && request.method === 'GET') {
     const words = tokens(url.searchParams.get('q') || '');
     const offset = Math.max(0, Math.min(100000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
-    let rows;
+    let rows, hashesForCount = [];
     if (words.length) {
       const key = await indexKey(env);
       const hashes = await Promise.all(words.map(w => indexHash(key, agent, 'word:' + w)));
+      hashesForCount = hashes;
       rows = await all(env.DB, `SELECT client_id AS id FROM portfolio_search WHERE agent_id=?
         AND token_hash IN (${hashes.map(() => '?').join(',')}) GROUP BY client_id HAVING COUNT(DISTINCT token_hash)=?
         ORDER BY client_id LIMIT 51 OFFSET ?`, agent, ...hashes, hashes.length, offset);
-    } else rows = await all(env.DB, 'SELECT id FROM clients WHERE agent_id=? ORDER BY updated_at DESC LIMIT 51 OFFSET ?', agent, offset);
+    } else rows = await all(env.DB, 'SELECT id FROM clients WHERE agent_id=? ORDER BY updated_at DESC,id LIMIT 51 OFFSET ?', agent, offset);
     const clients = await Promise.all(rows.slice(0, 50).map(r => clientDetail(env, agent, r.id)));
-    return reply({ clients, more: rows.length > 50 });
+    const totalRow = words.length
+      ? await one(env.DB, `SELECT COUNT(*) AS n FROM (SELECT client_id FROM portfolio_search WHERE agent_id=?
+          AND token_hash IN (${hashesForCount.map(() => '?').join(',')}) GROUP BY client_id HAVING COUNT(DISTINCT token_hash)=?)`,
+          agent, ...hashesForCount, hashesForCount.length)
+      : await one(env.DB, 'SELECT COUNT(*) AS n FROM clients WHERE agent_id=?', agent);
+    return reply({ clients, more: rows.length > 50, total: totalRow?.n || 0 });
   }
   const activityMatch = path.match(/^\/api\/portfolio\/clients\/([a-f0-9-]{36})\/activity$/);
   if (activityMatch && request.method === 'GET') {

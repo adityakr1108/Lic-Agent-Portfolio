@@ -19,6 +19,11 @@ export async function scheduledWork(env, now = Date.now()) {
       WHERE id=1 AND (policy_month IS NULL OR policy_month<>?) AND policy_active=0`, month, now, month);
   }
   let state = await one(db, 'SELECT * FROM scheduler_state WHERE id=1');
+  // Populate a new or partially initialized catalog before the next monthly cycle.
+  if (policyTick && !state.policy_active) {
+    const initialized = await one(db, 'SELECT COUNT(*) AS n FROM sources WHERE last_success_at IS NOT NULL');
+    if (initialized.n < SOURCES.length) await runTick(db, now);
+  }
   if (policyTick && state.policy_active) {
     if (!state.policy_initialized) {
       await db.batch([

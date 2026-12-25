@@ -61,6 +61,7 @@ let navData = { rows: [], dates: [], more: false };
 let navQuery = '', navDate = '', navOffset = 0, navLoadId = 0, navHistoryId = 0, navTimer;
 let portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
 let portfolioLoadId = 0;
+let clientQuery = '', activityQuery = '', portfolioSearchTimer;
 let portfolioLoadingPage = null;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -90,6 +91,8 @@ async function api(url, body) {
 }
 function navigate(next, keepSearch = false) {
   if (next !== 'fundnav') { clearTimeout(navTimer); navLoadId++; }
+  clearTimeout(portfolioSearchTimer);
+  if (next !== page) { clientQuery = ''; activityQuery = ''; portfolio.activityOffset = 0; portfolio.activityHistory = []; }
   page = next;
   if (!keepSearch) { search = ''; searchInput.value = ''; statusFilter = 'All'; clearTimeout(globalSearchTimer); globalSearchId++; }
   document.querySelector('#sidebar').classList.remove('open');
@@ -296,6 +299,10 @@ function filteredRows() {
   return state.rows.filter(r => (!term || [r.name, r.policy, r.plan, r.reference].some(v => v.toLowerCase().includes(term)))
     && (statusFilter === 'All' || r.status === statusFilter));
 }
+function portfolioSearch(id, value, placeholder) {
+  return '<div class="portfolio-search"><label for="' + id + '">' + icon('search')
+    + '<input id="' + id + '" type="search" placeholder="' + placeholder + '" value="' + esc(value) + '" autocomplete="off"></label></div>';
+}
 function payments() {
   if (state.cloud && state.connected) {
     return heading('Payments and commissions', 'Premium and commission activity across your portfolio.')
@@ -319,6 +326,7 @@ function activityTable(rows) {
     return Number.isFinite(n) ? esc(money(n)) : esc(v);
   };
   return '<section class="panel"><div class="panel-head"><div><h2>Payment activity</h2><p>Premiums and commissions by policy.</p></div></div>'
+    + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan')
     + '<div class="toolbar">' + [['all','All activity'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
       '<button class="secondary" data-action="activity-kind" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + label + '</button>').join('') + '</div>'
     + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy number</th><th>Plan / term</th><th>Due date / month</th><th>Premium</th><th>Commission</th><th>Activity type</th><th>Details</th></tr></thead><tbody>'
@@ -353,12 +361,13 @@ function openActivity(id) {
 function customers() {
   if (state.cloud && state.connected) {
     return heading('Clients', 'Search and manage client portfolios and policies.', entryActions())
-      + '<section class="panel"><div class="panel-head"><div><h2>Client portfolios</h2><p>Automatically imported records</p></div></div>'
+      + '<section class="panel"><div class="panel-head"><div><h2>Client portfolios</h2><p>' + (portfolio.total == null ? 'Imported client records' : esc(portfolio.total.toLocaleString()) + ' matching clients') + '</p></div></div>'
+      + portfolioSearch('client-search', clientQuery, 'Search client name, ID or policy number')
       + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="table-scroll"><table><thead><tr><th>Client</th><th>Policy numbers</th><th>Due date / month</th><th>Policies</th><th></th></tr></thead><tbody>'
         + portfolio.clients.map(c => '<tr tabindex="0" role="button" data-client="' + esc(c.id) + '"><td>' + esc(c.clientName) + '</td><td>'
           + esc(c.policies.map(p => p.policyNumber).join(', ') || '—') + '</td><td>'
           + esc(c.policies.map(p => p.dueDate || p.dueMonth).filter(Boolean).join(', ') || '—') + '</td><td>' + c.policies.length + '</td><td>Open</td></tr>').join('')
-      + '</tbody></table></div>' : '<div class="empty">No client portfolios yet. Check Gmail sync in your profile.</div>') + '</section>'
+      + '</tbody></table></div>' : '<div class="empty">' + (clientQuery ? 'No clients match your search.' : 'No client portfolios yet. Check Gmail sync in your profile.') + '</div>') + '</section>'
       + '<div class="toolbar"><button class="secondary" data-action="clients-prev" ' + (portfolio.offset ? '' : 'disabled') + '>Previous</button>'
       + '<button class="secondary" data-action="clients-next" ' + (portfolio.more ? '' : 'disabled') + '>Next</button></div>';
   }
@@ -378,7 +387,7 @@ function customers() {
 }
 function gmailPage() {
   if (state.cloud) return heading('Profile & settings', 'Manage your account, Gmail connection and privacy preferences.')
-    + '<section class="panel profile-panel"><div class="avatar">LE</div><div><h2>My workspace</h2><p>' + esc(state.registered || 'Signed-in employee') + '</p></div>'
+    + '<div class="profile-layout"><section class="panel profile-hero"><div class="profile-identity"><div class="avatar">' + esc(initials(state.registered || 'LIC Employee')) + '</div><div><span class="profile-eyebrow">EMPLOYEE WORKSPACE</span><h2>My profile</h2><p>' + esc(state.registered || 'Signed-in employee') + '</p></div></div>'
     + '<button class="secondary" data-action="logout">Sign out</button></section>'
     + '<section class="panel integration-panel"><div class="integration-badge">' + icon('mail') + '</div>'
     + '<h2>' + (state.connected ? 'Gmail connected' : 'Connect your Gmail account') + '</h2>'
@@ -396,7 +405,7 @@ function gmailPage() {
       : state.configured
         ? '<button class="primary" data-action="authorize">Authorize with Google</button>'
         : '<p>Gmail is awaiting administrator configuration. See the Cloudflare deployment guide.</p>')
-    + '</section>';
+    + '</section></div>';
   return heading('Gmail connection', 'Manage access to payment notification emails.')
     + `<section class="panel integration-panel"><div class="integration-badge">${icon('mail')}</div>
     <h2>${state.connected ? 'Gmail connected' : 'Connect your Gmail account'}</h2>
@@ -453,12 +462,18 @@ async function loadPortfolio(offset = 0) {
     if (['overview', 'payments'].includes(activePage)) update.summary = await api('/api/portfolio/summary');
     if (activePage === 'payments') {
       const activityOffset = portfolio.activityOffset || 0;
-      const result = await api('/api/portfolio/activity?offset=' + activityOffset + '&kind=' + encodeURIComponent(portfolio.activityKind || 'all'));
+      let scanOffset = activityOffset, result;
+      do {
+        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&kind=' + encodeURIComponent(portfolio.activityKind || 'all') + '&q=' + encodeURIComponent(activityQuery.trim()));
+        if (id !== portfolioLoadId || page !== activePage) return;
+        if (result.entries.length || !result.more || result.nextOffset <= scanOffset) break;
+        scanOffset = result.nextOffset;
+      } while (true);
       Object.assign(update, { activity: result.entries, activityMore: result.more, activityNextOffset: result.nextOffset, activityOffset });
     }
     if (activePage === 'customers') {
-      const result = await api('/api/portfolio/clients?offset=' + offset + '&q=' + encodeURIComponent(search.trim()));
-      update = { clients: result.clients, more: result.more, offset };
+      const result = await api('/api/portfolio/clients?offset=' + offset + '&q=' + encodeURIComponent(clientQuery.trim()));
+      update = { clients: result.clients, more: result.more, total: result.total, offset };
     }
     if (activePage === 'profile') {
       const [settings, history] = await Promise.all([api('/api/portfolio/settings'), api('/api/portfolio/sync-history')]);
@@ -621,7 +636,7 @@ function openScheme(id) {
 async function refreshCatalog() {
   try {
     catalog = await api('/api/schemes');
-    if (page === 'search') render();
+    if (page === 'search' || page === 'calculator') render();
     if (page === 'schemes') {
       const focused = document.activeElement;
       const restoreSearch = focused?.id === 'scheme-search';
@@ -757,6 +772,9 @@ async function runGlobalSearch() {
   }
 }
 function render() {
+  const focused = document.activeElement;
+  const searchFocus = ['client-search', 'activity-search'].includes(focused?.id)
+    ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd } : null;
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
   if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
   if (state.cloud && !state.connected && ['payments', 'customers'].includes(page)) page = 'profile';
@@ -772,6 +790,10 @@ function render() {
   document.querySelector('.profile-button .avatar').textContent = badge;
   document.querySelector('.top-avatar').textContent = badge;
   main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, calculator: () => calculatorPage(catalog.records), fundnav: fundNavPage, search: searchPage })[page]();
+  if (searchFocus) {
+    const input = document.getElementById(searchFocus.id);
+    if (input) { input.focus(); if (searchFocus.start != null) input.setSelectionRange(searchFocus.start, searchFocus.end); }
+  }
   if (page === 'calculator') bindCalculator(main);
   main.querySelectorAll('table').forEach(table => {
     const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
@@ -978,6 +1000,13 @@ document.addEventListener('submit', async e => {
   }
 });
 document.addEventListener('input', e => {
+  if (['client-search', 'activity-search'].includes(e.target.id)) {
+    if (e.target.id === 'client-search') clientQuery = e.target.value;
+    else { activityQuery = e.target.value; portfolio.activityOffset = 0; portfolio.activityHistory = []; }
+    portfolioLoadId++;
+    clearTimeout(portfolioSearchTimer);
+    portfolioSearchTimer = setTimeout(() => loadPortfolio(0), 300);
+  }
   if (e.target.id === 'nav-search') {
     navQuery = e.target.value; navOffset = 0; navLoadId++;
     clearTimeout(navTimer); navTimer = setTimeout(loadNav, 300);
