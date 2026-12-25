@@ -8,7 +8,7 @@ const plans = {
   '715': {
     name: 'New Jeevan Anand', uin: '512N279V03', terms: [15, 25, 35],
     rates: { 20: [16229, 9339, 6517], 30: [16885, 9810, 6968], 40: [18012, 10711, 7918], 50: [19914, 12397, null] },
-    source: 'https://licindia.in/documents/d/guest/lics-new-jeevan-anand-sales-brochure-eng_11072025-2?download=true#page=9'
+    source: 'https://licindia.in/documents/20121/1319704/LIC%27s+New+Jeevan+Anand+Sales+Brochure+Eng_141025.pdf/43b60cd9-f6f1-c889-734c-47c565a47ada?t=1760418918360#page=9'
   },
   '733': {
     name: 'Jeevan Lakshya', uin: '512N297V03', terms: [13, 15, 20, 25], payTerms: [10, 12, 17, 22],
@@ -26,7 +26,7 @@ const frequencies = { yearly: ['Yearly', 1], half: ['Half-yearly', 2], quarter: 
 const brochureMode = mode => ({ yearly: 'yearly', halfyearly: 'half', quarterly: 'quarter', monthly: 'month', single: 'single' })[String(mode).toLowerCase().replace(/[^a-z]/g, '')];
 const initial = () => ({ source: 'quote', plan: '', dob: '', age: '', term: '', pay: '', sum: '200000',
   customPlan: '', frequency: 'yearly', basis: 'premium', base: '', rider: '', tax: '', scale: false,
-  paymentType: 'limited', option: '', channel: 'offline', waiver: '', settlement: '', settlementTerm: '5' });
+  paymentType: 'limited', option: '', channel: 'offline', waiver: '', selectedRiders: [], settlement: '', settlementTerm: '5' });
 let values = initial();
 let catalogPlans = [];
 const catalogKey = r => 'catalog:' + r.id;
@@ -157,10 +157,16 @@ function planningControls(record) {
     && !(values.channel === 'pos' && o.excludedChannels?.length));
   return '<div class="calc-rules"><strong>Eligibility and benefits</strong>'
     + '<dl class="calc-lines">' + limits.map(([k,v]) => '<div><dt>' + escape(k) + '</dt><dd>' + escape(v) + '</dd></div>').join('') + '</dl>'
+    + (l.payTermEqualsPolicyTerm ? '<p>Premiums are payable throughout the policy term.</p>' : '')
     + (r.guaranteedAdditionPerThousand != null ? '<p>✓ Guaranteed additions: ' + rupees(r.guaranteedAdditionPerThousand) + ' per ₹1,000 sum assured per policy year, while in force.</p>' : '')
     + '<div class="calc-grid">' + controls + '</div>'
-    + riders.map(o => '<label class="calc-check"><input type="checkbox" name="waiver"' + (values.waiver ? ' checked' : '') + '> '
-      + escape(o.label) + ' (additional premium)</label>').join('')
+    + riders.map(o => {
+      const legacy = o.key === 'premium-waiver';
+      const checked = legacy ? Boolean(values.waiver) : values.selectedRiders.includes(o.key);
+      return '<label class="calc-check"><input type="checkbox" name="' + (legacy ? 'waiver' : 'riderChoice')
+        + '" value="' + escape(o.key) + '"' + (checked ? ' checked' : '') + '> ' + escape(o.label)
+        + ' (additional premium)</label>';
+    }).join('')
     + (r.maturitySettlementTerms?.length ? '<label class="calc-check"><input type="checkbox" name="settlement"'
       + (values.settlement ? ' checked' : '') + '> Receive maturity benefit in instalments</label>'
       + (values.settlement ? select('settlementTerm', 'Settlement period', r.maturitySettlementTerms.map(n => [String(n), n + ' years']), values.settlementTerm) : '')
@@ -185,17 +191,20 @@ function planRules() {
   if (rules?.limits?.payTerms?.length) {
     payOptions.splice(0, payOptions.length, ...(values.paymentType === 'single' ? [1] : rules.limits.payTerms));
   }
+  const fullPay = rules?.limits?.payTermEqualsPolicyTerm || n === '715';
+  if (fullPay) payOptions.splice(0, payOptions.length, ...(Number(values.term) > 0 ? [Number(values.term)] : []));
   if (!payOptions.length && n && plans[n].terms.includes(Number(values.term))) {
     const i = plans[n].terms.indexOf(Number(values.term));
     payOptions.push(plans[n].payTerms?.[i] || Number(values.term));
   }
-  return { record, terms, payOptions };
+  return { record, terms, payOptions, fullPay };
 }
 
 export function validatePlanningInputs(rules, { age, term, pay, sum, paymentType, dob, channel }, today = new Date()) {
   if (!rules?.limits) return [];
   const l = rules.limits, errors = [];
-  if (l.minAge?.unit === 'years' && age < l.minAge.value) errors.push('Entry age is below the minimum.');
+  const minimumAge = dob && /completed|last birthday/i.test(l.minAge?.basis || '') ? ageFromDob(dob, today, false) : age;
+  if (l.minAge?.unit === 'years' && minimumAge != null && minimumAge < l.minAge.value) errors.push('Entry age is below the minimum.');
   if (l.minAge?.basis && /(\d+) days/i.test(l.minAge.basis) && dob) {
     const days = Math.floor((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.parse(dob + 'T00:00:00Z')) / 86400000);
     if (days < Number(l.minAge.basis.match(/(\d+) days/i)[1])) errors.push('Minimum age in days is not met.');
@@ -208,12 +217,13 @@ export function validatePlanningInputs(rules, { age, term, pay, sum, paymentType
       l.maxMaturityAge?.unit === 'years' && age + term > l.maxMaturityAge.value) errors.push('Maturity age is outside the published range.');
   if (l.minSum && sum < l.minSum) errors.push('Sum assured is below the minimum.');
   if (l.sumBands?.length) {
-    const band = l.sumBands.find(b => b.min != null && sum >= b.min && sum <= b.max || b.above != null && sum > b.above);
+    const band = l.sumBands.findLast(b => b.min != null && sum >= b.min && sum <= b.max || b.above != null && sum > b.above);
     if (band && sum % band.step !== 0) errors.push('Sum assured must follow the published increments.');
     if (!band && sum >= (l.minSum || 0)) errors.push('Sum assured is outside the published bands.');
   }
   if (paymentType === 'limited' && l.payTerms?.length && !l.payTerms.includes(pay)) errors.push('Choose an available premium paying term.');
   if (paymentType === 'limited' && pay > term) errors.push('Premium paying term exceeds policy term.');
+  if (l.payTermEqualsPolicyTerm && pay !== term) errors.push('Premiums are payable throughout the policy term for this plan.');
   if (channel === 'pos' && rules.notes?.some(n => /maximum policy term 20/i.test(n)) && term > 20)
     errors.push('This channel limits policy term to 20 years.');
   return errors;
@@ -243,7 +253,8 @@ export function calculatorPage(records) {
     + field('dob','Date of birth','date','required') + '<p id="calc-age" class="calc-note"></p>'
     + field('sum','Sum assured (₹)','number','min="1" step="1"')
     + field('term','Policy term (years)','number','min="1" max="100" step="1" list="calc-terms"') + '<datalist id="calc-terms"></datalist>'
-    + field('pay','Premium paying term (years)','number','min="1" max="100" step="1" list="calc-pay-terms"') + '<datalist id="calc-pay-terms"></datalist></div><div id="calc-plan-rules"></div>'
+    + field('pay','Premium paying term (years)','number','min="1" max="100" step="1" list="calc-pay-terms"') + '<datalist id="calc-pay-terms"></datalist>'
+    + '<p id="calc-pay-explanation" class="calc-note" hidden></p></div><div id="calc-plan-rules"></div>'
     + '<input type="hidden" name="base" value=""><input type="hidden" name="rider" value=""><input type="hidden" name="tax" value="">'
     + '<div class="calc-actions"><button type="submit" class="primary" id="calc-submit">Calculate premium</button>'
     + '<button type="button" class="secondary" id="calc-reset">Reset calculator</button></div>'
@@ -292,7 +303,7 @@ function simpleResult() {
   }
   if (!positive(base)) {
     base = values.frequency === 'yearly' ? samplePremium(n, age, term, sum) : null;
-    if (!base) return '<p class="calc-note">No published sample matches these details. Open “Enter a verified quote” to calculate the payment summary.</p>';
+    if (!base) return '<p class="calc-note">No published sample matches this age, term and sum assured.</p>';
     const p = plans[n];
     const samplePay = p.payTerms ? p.payTerms[p.terms.indexOf(term)] : term;
     if (pay !== samplePay) return '<p class="calc-note">The paying term does not match this brochure sample.</p>';
@@ -311,6 +322,22 @@ function simpleResult() {
     + '<dl class="calc-lines">' + lines.map(([k,v]) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('')
     + '</dl><div class="calc-summary"><span>Total scheduled premiums</span><strong>' + rupees(result.total) + '</strong></div>'
     + '<p class="calc-note">' + (table ? 'Based on the version-specific rate table. Tax and riders are excluded. <a href="' + escape(quoted.source) + '" target="_blank" rel="noopener noreferrer">View rate source</a>.' : extracted && !positive(Number(values.base)) ? 'Published LIC illustration for this exact combination. Tax and riders are excluded. <a href="' + escape(extracted.source) + '#page=' + extracted.page + '" target="_blank" rel="noopener noreferrer">View brochure page ' + extracted.page + '</a>.' : sample ? 'Illustrative brochure sample for standard lives. Confirm the exact product version and premium with LIC. <a href="' + plans[n].source + '" target="_blank" rel="noopener noreferrer">View brochure</a>.' : 'Based on the entered quote and constant instalments.') + '</p>';
+}
+function publishedExamples() {
+  const record = catalogPlan(values.plan), n = sampleNumber();
+  let examples = (record?.premiumExamples || []).filter(e => e.uin === record?.uin && e.frequency === 'yearly');
+  if (!examples.length && n && plans[n]) {
+    const p = plans[n];
+    examples = Object.entries(p.rates).flatMap(([age, rates]) => rates.flatMap((premium, i) => premium
+      ? [{ age: Number(age), term: p.terms[i], sumAssured: 200000, premium, source: p.source }] : []));
+  }
+  const rows = examples.filter(e => e.term === Number(values.term) && e.sumAssured === Number(values.sum)).slice(0, 12);
+  if (!rows.length) return '';
+  return '<details class="settings-details"><summary>Published yearly examples for this term and sum</summary>'
+    + '<div class="calc-table-wrap"><table><thead><tr><th>Entry age</th><th>Yearly premium</th></tr></thead><tbody>'
+    + rows.map(e => '<tr><th scope="row">' + escape(e.age) + ' years</th><td>' + rupees(e.premium) + '</td></tr>').join('')
+    + '</tbody></table></div><p class="calc-note">These examples apply only to the listed ages. '
+    + (rows[0].source ? '<a href="' + escape(rows[0].source) + '" target="_blank" rel="noopener noreferrer">View source</a>' : '') + '</p></details>';
 }
 function frequencyResults() {
   const saved = { frequency: values.frequency, pay: values.pay };
@@ -336,24 +363,28 @@ function frequencyResults() {
   const addition = rules?.maturityBaseIsSumAssured && rules.guaranteedAdditionPerThousand != null
     ? Number(values.sum) * rules.guaranteedAdditionPerThousand / 1000 * Number(values.term) : null;
   const selectedPay = saved.pay ? escape(saved.pay) + ' years' : 'Not specified';
-  return '<div class="calc-report"><section><h3>Plan details</h3><table><tbody>'
+  const selectedRiders = (record?.planningRules?.riders || []).filter(r => values.selectedRiders.includes(r.key));
+  return '<div class="calc-report"' + (available.length ? ' data-premiums-available' : '') + '><section><h3>Plan details</h3><table><tbody>'
     + detail('Plan', escape(label)) + detail('Sum assured', rupees(Number(values.sum)))
     + detail('Entry age', escape(values.age) + ' years') + detail('Policy term', escape(values.term) + ' years')
     + detail('Premium paying term', values.paymentType === 'single' ? 'Single premium' : selectedPay)
     + (values.option ? detail('Death benefit option', escape(values.option)) : '')
     + (values.waiver ? detail('Premium Waiver Benefit Rider', 'Selected · premium requires LIC quote') : '')
+    + selectedRiders.map(r => detail(escape(r.label), 'Selected · premium requires LIC quote')).join('')
     + (values.settlement ? detail('Maturity settlement', escape(values.settlementTerm) + ' years') : '') + '</tbody></table></section>'
     + '<section><h3>Premium details</h3><div class="calc-table-wrap"><table><thead><tr><th>Mode</th><th>Premium</th><th>GST</th><th>Total</th></tr></thead><tbody>'
     + results.map(r => '<tr><th scope="row">' + r.label + '</th><td>' + (r.amount || 'Unavailable')
       + '</td><td>' + (r.amount ? 'Unknown' : '—') + '</td><td>' + (r.amount ? r.amount + ' excl. GST' : '—') + '</td></tr>').join('')
-    + '</tbody></table></div><p class="calc-note">GST and rider charges are not included unless supported by the published rate.</p></section>'
+    + '</tbody></table></div><p class="calc-note">GST and rider charges are not included unless supported by the published rate.</p>'
+    + (selectedRiders.length || values.waiver ? '<p class="calc-note">Selected rider premiums require a separate LIC rate. The final combined premium is unavailable.</p>' : '')
+    + '</section>'
     + '<section><h3>Maturity details</h3><table><tbody>'
     + detail('Total scheduled base premium', yearly?.total || 'Unavailable')
     + detail('Basic sum assured', rupees(Number(values.sum)))
     + detail('Guaranteed additions', addition !== null ? rupees(addition) : 'Not available')
     + detail('Total maturity', addition !== null ? rupees(Number(values.sum) + addition) : 'Not available') + '</tbody></table>'
     + '<p class="calc-note">Maturity benefits depend on the plan and applicable benefit illustration.</p></section>'
-    + (!available.length ? '<p class="calc-note">No published rate matches these details. A rate schedule for this combination is required.</p>'
+    + (!available.length ? '<p class="calc-note">No published rate matches this age, term and sum assured. A rate schedule for this combination is required.</p>' + publishedExamples()
       : '<details class="settings-details"><summary>Published calculation sources</summary>' + available.map(r => '<h3>' + r.label + '</h3>' + r.html).join('') + '</details>') + '</div>';
 }
 export function bindCalculator(root) {
@@ -365,7 +396,7 @@ export function bindCalculator(root) {
   const update = () => {
     const record = catalogPlan(values.plan);
     const facts = record?.eligibilityFacts || [];
-    const basis = record?.planningRules?.limits?.minAge?.basis || '';
+    const basis = record?.planningRules?.limits?.maxAge?.basis || record?.planningRules?.limits?.minAge?.basis || '';
     const nearest = /nearer|nearest/i.test(basis) || (!basis && facts.some(f => /entry age|age at entry/i.test(f.label) && /nearer|nearest/i.test(f.value)));
     const age = ageFromDob(values.dob, new Date(), nearest);
     values.age = age === null ? '' : String(age);
@@ -382,7 +413,7 @@ export function bindCalculator(root) {
     if (errors.length) root.querySelector('#calc-output').innerHTML = '<ul class="calc-note">' + errors.map(e => '<li>' + escape(e) + '</li>').join('') + '</ul>';
   };
   function updateRules(setPay = false) {
-    const { record, terms, payOptions } = planRules();
+    const { record, terms, payOptions, fullPay } = planRules();
     if (!values.term && terms.length === 1) {
       values.term = String(terms[0]);
       form.elements.namedItem('term').value = values.term;
@@ -394,6 +425,10 @@ export function bindCalculator(root) {
       values.pay = payOptions.length === 1 ? String(payOptions[0]) : '';
       form.elements.namedItem('pay').value = values.pay;
     }
+    form.elements.namedItem('pay').readOnly = Boolean(fullPay);
+    const explanation = form.querySelector('#calc-pay-explanation');
+    explanation.hidden = !fullPay;
+    explanation.textContent = fullPay ? 'For this plan, base premiums are payable throughout the policy term.' : '';
     const facts = record?.eligibilityFacts || [];
     const options = (record?.brochureProfile?.sections || []).filter(s => /rider benefits|options available/i.test(s.heading));
     form.elements.namedItem('pay').closest('label').hidden = values.paymentType === 'single' && Boolean(record?.planningRules?.options?.length);
@@ -431,7 +466,7 @@ export function bindCalculator(root) {
     if (!matches[i]) return;
     values.plan = matches[i].key; values.base = ''; values.rider = ''; values.tax = ''; values.pay = '';
     values.paymentType = 'limited'; values.option = ''; values.channel = 'offline'; values.waiver = '';
-    values.settlement = ''; values.settlementTerm = String(catalogPlan(values.plan)?.planningRules?.maturitySettlementTerms?.[0] || 5);
+    values.selectedRiders = []; values.settlement = ''; values.settlementTerm = String(catalogPlan(values.plan)?.planningRules?.maturitySettlementTerms?.[0] || 5);
     input.value = planLabel(); close();
     for (const k of ['base','rider','tax','pay']) form.elements.namedItem(k).value = '';
     updateRules(true); update();
@@ -463,6 +498,15 @@ export function bindCalculator(root) {
   });
   const onField = e => {
     const name = e.target.name;
+    if (name === 'riderChoice') {
+      const riders = catalogPlan(values.plan)?.planningRules?.riders || [];
+      const rider = riders.find(r => r.key === e.target.value);
+      if (!rider) return;
+      values.selectedRiders = values.selectedRiders.filter(k => k !== rider.key &&
+        !(e.target.checked && rider.exclusiveGroup && riders.some(r => r.key === k && r.exclusiveGroup === rider.exclusiveGroup)));
+      if (e.target.checked) values.selectedRiders.push(rider.key);
+      updateRules(); update(); return;
+    }
     const value = e.target.type === 'checkbox' ? (e.target.checked ? 'yes' : '') : e.target.value;
     if (!name || !(name in values) || values[name] === value) return;
     form.querySelector('#calc-status').textContent = '';
@@ -470,7 +514,7 @@ export function bindCalculator(root) {
       for (const k of ['base','rider','tax']) { values[k] = ''; form.elements.namedItem(k).value = ''; }
     }
     values[name] = value;
-    if (['paymentType','channel'].includes(name)) { values.option = ''; values.waiver = ''; values.pay = ''; }
+    if (['paymentType','channel'].includes(name)) { values.option = ''; values.waiver = ''; values.selectedRiders = []; values.pay = ''; }
     if (name === 'dob') values.age = ageFromDob(values.dob) === null ? '' : String(ageFromDob(values.dob));
     if (name === 'settlement') updateRules();
     if (['term','frequency','paymentType','channel'].includes(name)) updateRules(true);
@@ -497,7 +541,8 @@ export function bindCalculator(root) {
     }
     update();
     const output = root.querySelector('#calc-output');
-    status.textContent = output.querySelector('.calc-report') ? 'Premium breakdown ready.' : 'Check the required policy details.';
+    status.textContent = output.querySelector('[data-premiums-available]') ? 'Published premium breakdown ready.'
+      : 'No matching premium is available. Check the policy details and published examples.';
     output.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   root.querySelector('#calc-reset').addEventListener('click', () => {

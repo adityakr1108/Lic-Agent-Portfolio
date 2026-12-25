@@ -85,3 +85,17 @@ test('option-specific premium examples preserve their exact inputs', () => {
   assert.deepEqual([examples[3].option, examples[3].pay, examples[3].premium], ['II', 7, 73900]);
   assert.deepEqual([examples[5].option, examples[5].frequency, examples[5].pay], ['IV', 'single', 1]);
 });
+
+test('extracts regular-pay examples from currency glyphs and PDF columns', () => {
+  const pages = [{ page: 9, lines: [
+    '512N279V03', 'Premiums | can | be | paid | regularly at yearly intervals over the Policy Term.',
+    '6. Sample Illustrative Premium:', 'The sample illustrative annual premiums in | \x60 | for Basic Sum',
+    'Assured of | \x60 | 2 lakh for Standard lives are as under', 'POLICY TERM', 'AGE | 15 | 25 | 35',
+    '20 | 16,229 | 9,339 | 6,517', '30 | 16,885 | 9,810 | 6,968'
+  ] }];
+  const { examples } = extractPremiumData(pages, '512N279V03', 'source');
+  assert.equal(examples.length, 6);
+  assert.deepEqual([examples[1].age, examples[1].term, examples[1].pay, examples[1].premium], [20, 25, 25, 9339]);
+  const rules = extractPlanningRules(pages, '512N279V03', 'source');
+  assert.equal(rules.limits.payTermEqualsPolicyTerm, true);
+});

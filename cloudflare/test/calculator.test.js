@@ -96,3 +96,13 @@ test('checks published eligibility and calculates only matching option samples',
   assert.equal(planningPremium(examples, rules, { ...input, option: 'II' }, 'yearly'), null);
   assert.equal(planningPremium(examples, rules, { ...input, sum: 525000 }, 'yearly'), null);
 });
+
+test('applies the highest applicable sum band and full-term paying rule', () => {
+  const rules = { limits: { payTermEqualsPolicyTerm: true, minSum: 200000,
+    sumBands: [{ min: 200000, max: 450000, step: 5000 }, { above: 450000, step: 50000 },
+      { above: 900000, step: 100000 }] } };
+  const input = { age: 30, term: 25, pay: 25, sum: 950000, paymentType: 'limited' };
+  assert.equal(validatePlanningInputs(rules, input).length, 1);
+  assert.equal(validatePlanningInputs(rules, { ...input, sum: 1000000 }).length, 0);
+  assert.ok(validatePlanningInputs(rules, { ...input, sum: 1000000, pay: 20 }).length);
+});

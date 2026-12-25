@@ -276,7 +276,7 @@ test('brochure upgrades continue between monthly policy cycles', async () => {
   try {
     await scheduledWork({ DB: db }, now);
     const row = db.db.prepare('SELECT details_json FROM plans').get();
-    assert.equal(JSON.parse(row.details_json).brochureExtractionVersion, 3);
+    assert.equal(JSON.parse(row.details_json).brochureExtractionVersion, 4);
     assert.equal(db.db.prepare('SELECT policy_active FROM scheduler_state').get().policy_active, 0);
   } finally { globalThis.fetch = original; db.db.close(); }
 });

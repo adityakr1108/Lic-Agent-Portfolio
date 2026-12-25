@@ -71,7 +71,7 @@ export function extractPlanningRules(pages, uin, source) {
     if (!m) continue;
     const limited = m[1].match(/Limited Premium Payment\s*:\s*(\d+)\s*years?/i);
     const single = m[1].match(/Single Premium Payment\s*:\s*(\d+)\s*years?/i);
-    const common = m[1].match(/^(\d+)\s*years?/i);
+    const common = m[1].match(/^(?:\s*Term)?[:\s–-]*(\d+)\s*years?/i);
     if (limited || single || common) rules.limits[key] = {
       ...(limited && { limited: Number(limited[1]) }), ...(single && { single: Number(single[1]) }),
       ...(common && { all: Number(common[1]) })
@@ -87,7 +87,13 @@ export function extractPlanningRules(pages, uin, source) {
       rules.limits.maxTerm = { limited: limited[1], single: single[1] };
     }
   }
-  const money = eligibility.match(/Minimum (?:Basic )?Sum[^₹\d]{0,30}(?:Rs\.?|₹)\s*([\d,]+)/i);
+  const maturity = eligibility.match(/\b(Minimum|Maximum) Maturity Age\s*[:–-]*\s*(\d+)\s*(years?)(?:\s*\(([^)]{1,45})\))?/gi) || [];
+  for (const item of maturity) {
+    const m = item.match(/(Minimum|Maximum) Maturity Age\s*[:–-]*\s*(\d+)\s*(years?)(?:\s*\(([^)]{1,45})\))?/i);
+    rules.limits[(m[1].toLowerCase() === 'minimum' ? 'min' : 'max') + 'MaturityAge'] =
+      { value: Number(m[2]), unit: m[3].toLowerCase(), basis: m[4] || '' };
+  }
+  const money = eligibility.match(/Minimum (?:Basic )?Sum[^₹\d]{0,30}(?:Rs\.?|₹|\x60)\s*([\d,]+)/i);
   if (money) rules.limits.minSum = Number(money[1].replaceAll(',', ''));
   let bandStart = text.search(/Basic Sum Assured Range/i);
   if (bandStart < 0 && /Basic Sum.{0,150}Multiples/i.test(text)) bandStart = text.search(/From Rs\./i);
@@ -112,8 +118,19 @@ export function extractPlanningRules(pages, uin, source) {
       rules.limits.sumBands = [{ min: amounts[1], max: amounts[2], step: amounts[0] }, { above: amounts[4], step: amounts[3] }];
     }
   }
+  if (!rules.limits.sumBands) {
+    const bands = pages.flatMap(p => p.lines).map(l => l.replaceAll('|', ' ').replace(/[₹\x60]/g, '').replace(/\s+/g, ' ').trim()
+      .match(/^(From|Above)\s+([\d,]+)\/-\s*(?:to\s+([\d,]+)\/-)?\s*([\d,]+)\/-/i)).filter(Boolean);
+    if (bands.length >= 2 && bands[0][1].toLowerCase() === 'from' && bands[0][3]) {
+      rules.limits.sumBands = bands.map(m => m[1].toLowerCase() === 'from'
+        ? { min: Number(m[2].replaceAll(',', '')), max: Number(m[3].replaceAll(',', '')), step: Number(m[4].replaceAll(',', '')) }
+        : { above: Number(m[2].replaceAll(',', '')), step: Number(m[4].replaceAll(',', '')) });
+    }
+  }
   const pay = eligibility.match(/Limited Premium Payment\s*:\s*([\d, &]+)(?:\s*years?)?.{0,40}?Single Premium Payment\s*:\s*Single Pay/i);
   if (pay) rules.limits.payTerms = [...new Set(pay[1].match(/\d+/g).map(Number))];
+  if (!pay && /premiums? can be paid regularly.{0,180}over the Policy Term/i.test(text))
+    rules.limits.payTermEqualsPolicyTerm = true;
   const modeSection = text.match(/PREMIUM CONVERSION FACTORS(.{0,850}?)(?=\b(?:\d+\.\s*)?REBATES\s*:|$)/i)?.[1] || '';
   for (const [label, key] of [['Yearly', 'yearly'], ['Half-yearly', 'half'], ['Quarterly', 'quarter'], ['Monthly', 'month']]) {
     const m = modeSection.match(new RegExp('\\b' + label + '\\s+(\\d+\\.\\d{3,6})', 'i'));
@@ -127,6 +144,18 @@ export function extractPlanningRules(pages, uin, source) {
   if (rider && /available under Limited Premium payment/i.test(text)) {
     rules.riders.push({ key: 'premium-waiver', label: 'Premium Waiver Benefit Rider', uin: rider[1],
       paymentType: 'limited', excludedChannels: /No rider shall be available[^.]{0,150}POSP/i.test(text) ? ['POSP-LI/CPSC-SPV'] : [] });
+  }
+  if (!rules.riders.length) {
+    const section = text.match(/Rider Benefits\s*:\s*(.{0,6000}?)(?=\bII\.\s*(?:Option|Settlement)|\b\d+\.\s*(?:Payment of Premiums|Grace Period)|$)/i)?.[1] || '';
+    if (/optional riders?.{0,100}available under this plan/i.test(section)) {
+      for (const m of section.matchAll(/LIC[’']s\s+([A-Za-z ]{4,85}Rider)\s*\(UIN:\s*([A-Z0-9]+)\)/gi)) {
+        if (!rules.riders.some(r => r.uin === m[2])) rules.riders.push({ key: m[2], uin: m[2], label: m[1].trim() });
+      }
+      if (/either of.{0,160}Accidental Death and Disability Benefit Rider.{0,80}Accident Benefit Rider/i.test(section)) {
+        for (const r of rules.riders.filter(r => /Accidental Death and Disability Benefit Rider|^Accident Benefit Rider$/i.test(r.label)))
+          r.exclusiveGroup = 'accident';
+      }
+    }
   }
   const settlement = text.match(/Settlement Option is an option to receive Maturity Benefit in instalments over a period of (\d+)\s+or\s+(\d+)\s+or\s+(\d+)\s+years/i);
   if (settlement) rules.maturitySettlementTerms = settlement.slice(1).map(Number);

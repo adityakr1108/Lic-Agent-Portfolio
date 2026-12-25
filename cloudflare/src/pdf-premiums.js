@@ -75,8 +75,11 @@ export function extractPremiumData(pages, uin, source) {
         }
       }
     }
-    if (sample >= 0 && /(?:Rs\.?\s*2\s*lakhs?|₹\s*2\s*lakhs?)/i.test(text)
-        && /standard lives/i.test(text)) {
+    const sampleText = text.replaceAll('|', ' ').replace(/\s+/g, ' ');
+    const sampleSum = sampleText.match(/(?:Basic )?Sum Assured of\s*(?:Rs\.?|₹|\x60)?\s*(\d+(?:\.\d+)?)\s*lakhs?/i);
+    const regularPay = /premiums?.{0,180}over the Policy Term/i.test(sampleText);
+    if (sample >= 0 && sampleSum && /standard lives/i.test(sampleText)
+        && (/annual/i.test(sampleText) || /AGE\s*\/\s*TERM/i.test(sampleText))) {
       const header = lines.findIndex(l => /AGE\s*\/\s*TERM|^AGE\s*\|\s*\d/i.test(l));
       if (header >= 0) {
         const terms = /\(in\b/i.test(lines[header])
@@ -93,8 +96,8 @@ export function extractPremiumData(pages, uin, source) {
                 || values.length > terms.length + 1) continue;
             const age = values[0];
             values.slice(1).forEach((premium, i) => {
-              if (premium > 0) result.examples.push({ uin, age, term: terms[i], pay: pays[i] || null,
-                sumAssured: 200000, frequency: 'yearly', premium, source, page: page.page });
+              if (premium > 0) result.examples.push({ uin, age, term: terms[i], pay: pays[i] || (regularPay ? terms[i] : null),
+                sumAssured: Number(sampleSum[1]) * 100000, frequency: 'yearly', premium, source, page: page.page });
             });
           }
         }
