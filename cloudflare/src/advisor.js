@@ -145,7 +145,10 @@ async function calculatePlanEstimate(needs, planNo) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let stage = 'provider-page-request';
     try {
-      const page = await fetch(pageUrl, { signal: AbortSignal.timeout(7000), headers: { Accept: 'text/html', 'Cache-Control': 'no-cache' } });
+      // The provider page can deliver headers promptly but take longer to
+      // stream its HTML. Keep the timeout active through page.text(), while
+      // allowing enough time for slower responses from the upstream host.
+      const page = await fetch(pageUrl, { signal: AbortSignal.timeout(15000), headers: { Accept: 'text/html', 'Cache-Control': 'no-cache' } });
       if (page.status === 429 || page.status >= 500) {
         if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
         console.warn('Premium calculator page returned HTTP ' + page.status + ' for plan ' + code);
@@ -287,7 +290,8 @@ async function calculatePlanEstimate(needs, planNo) {
     } catch (error) {
       if (attempt === 1) {
         const errorName = typeof error?.name === 'string' ? error.name.slice(0, 40) : 'Error';
-        console.warn('Premium calculator ' + stage + ' failed for plan ' + code + ' (' + errorName + ')');
+        const errorMessage = typeof error?.message === 'string' ? error.message.replace(/[\r\n\t]+/g, ' ').slice(0, 120) : '';
+        console.warn('Premium calculator ' + stage + ' failed for plan ' + code + ' (' + errorName + (errorMessage ? ': ' + errorMessage : '') + ')');
         return null;
       }
       await new Promise(resolve => setTimeout(resolve, 300));
