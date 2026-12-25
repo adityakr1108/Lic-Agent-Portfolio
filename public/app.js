@@ -188,20 +188,29 @@ function mainAction() {
   return `<button class="primary" data-action="gmail-action" ${busy ? 'disabled' : ''}>${icon(state.connected ? 'refresh' : 'link')}${actionLabel()}</button>`;
 }
 function accountPage() {
-  return '<section class="panel integration-panel account-panel"><div class="account-brand"><span class="account-mark">' + icon('shield') + '</span> LIC Portfolio</div><h1>Agent workspace</h1><p class="subtitle">Secure access to your client and policy portfolio.</p>'
-    + '<div class="toolbar"><button class="secondary" data-action="show-signin">Sign in</button><button class="secondary" data-action="show-signup">Sign up</button></div>'
-    + (authMode === 'signin'
-      ? '<h2>Sign in</h2><p>Use the Google account registered during signup.</p><a class="primary drawer-link" href="/auth/signin">Continue with Google</a>'
-      : authMode === 'signup'
-        ? '<h2>Sign up</h2><form id="signup-form"><p><label>LIC agent / client ID<br><input name="clientId" required maxlength="80"></label></p>'
-          + '<p><label>Full name<br><input name="name" required maxlength="100"></label></p>'
-          + '<p><label>Mobile number<br><input name="mobile" type="tel" required></label></p>'
-          + '<p><label>Registered email address<br><input name="email" type="email" required></label></p>'
-          + '<button class="primary" type="submit">Send email OTP</button></form>'
-        : '<h2>Verify email</h2><p>Enter the code sent to ' + esc(signupEmail) + '.</p>'
-          + '<form id="verify-form"><p><label>Six-digit OTP<br><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label></p>'
-          + '<button class="primary" type="submit">Verify email</button></form>')
-    + '<p><a href="/privacy.html">Privacy notice</a></p></section>';
+  const heading = authMode === 'signin' ? 'Welcome back' : authMode === 'signup' ? 'Create your workspace' : 'Verify your email';
+  const body = authMode === 'signin'
+    ? '<p class="auth-copy">Sign in with the Google account registered for your LIC workspace.</p><a class="primary auth-google" href="/auth/signin"><span class="google-g">G</span>Continue with Google</a>'
+    : authMode === 'signup'
+      ? '<p class="auth-copy">Set up your secure workspace to manage clients and policies.</p><form id="signup-form" class="auth-form">'
+        + '<label>LIC agent / client ID<input name="clientId" required maxlength="80" autocomplete="username" placeholder="Enter your registered ID"></label>'
+        + '<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Your name"></label>'
+        + '<label>Mobile number<input name="mobile" type="tel" required autocomplete="tel" placeholder="+91"></label>'
+        + '<label>Registered email address<input name="email" type="email" required autocomplete="email" placeholder="name@example.com"></label>'
+        + '<button class="primary" type="submit">Continue with email</button></form>'
+      : '<p class="auth-copy">Enter the six-digit code sent to <strong>' + esc(signupEmail) + '</strong>.</p>'
+        + '<form id="verify-form" class="auth-form"><label>Email verification code<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="000000"></label>'
+        + '<button class="primary" type="submit">Verify email</button></form>';
+  return '<main class="auth-shell"><section class="auth-card"><div class="auth-brand"><img class="account-mark" src="/brand-mark.svg" alt=""><span>'
+    + 'LIC Portfolio<small>Agent workspace</small></span></div>'
+    + '<div class="auth-eyebrow">SECURE WORKSPACE ACCESS</div><h1>' + heading + '</h1>' + body
+    + (authMode !== 'verify' ? '<div class="auth-switch"><span>' + (authMode === 'signin' ? 'New to LIC Portfolio?' : 'Already have an account?')
+      + '</span><button type="button" data-action="' + (authMode === 'signin' ? 'show-signup' : 'show-signin') + '">'
+      + (authMode === 'signin' ? 'Create account' : 'Sign in') + '</button></div>' : '')
+    + '<footer class="auth-footer"><a href="/privacy.html">Privacy notice</a><span>·</span> Your client data stays private</footer></section>'
+    + '<aside class="auth-aside"><img class="auth-aside-mark" src="/brand-mark.svg" alt=""><p>YOUR BUSINESS, IN GOOD HANDS</p>'
+    + '<h2>One clear view of your LIC portfolio.</h2><span>Keep client details, policy records and premium activity organized in one secure workspace.</span>'
+    + '<div class="auth-aside-foot">LIC Portfolio <span>Built for your day-to-day work</span></div></aside></main>';
 }
 function relevantRows() {
   const now = new Date();
@@ -389,7 +398,7 @@ function customers() {
 function gmailPage() {
   if (state.cloud) return heading('Profile & settings', 'Manage your account, Gmail connection and privacy preferences.')
     + '<div class="profile-layout"><section class="panel profile-hero"><div class="profile-identity"><div class="avatar">' + esc(initials(state.registered || 'LIC Employee')) + '</div><div><span class="profile-eyebrow">EMPLOYEE WORKSPACE</span><h2>My profile</h2><p>' + esc(state.registered || 'Signed-in employee') + '</p></div></div>'
-    + '<button class="secondary" data-action="logout">Sign out</button></section>'
+    + '<div class="profile-hero-actions"><button class="secondary" data-action="guide-open">Quick start guide</button><button class="secondary" data-action="logout">Sign out</button></div></section>'
     + '<section class="panel integration-panel"><div class="integration-badge">' + icon('mail') + '</div>'
     + '<h2>' + (state.connected ? 'Gmail connected' : 'Connect your Gmail account') + '</h2>'
     + '<p>Read-only access imports messages from automailer.sdc@licindia.com. Your account must be approved by the workspace administrator. <a href="/privacy.html" target="_blank" rel="noopener">Read the privacy notice</a>.</p>'
@@ -860,6 +869,7 @@ function render() {
   document.querySelector('.profile-button .avatar').textContent = badge;
   document.querySelector('.top-avatar').textContent = badge;
   main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, compare: comparePage, calculator: () => calculatorPage(catalog.records), fundnav: fundNavPage, search: searchPage })[page]();
+  maybeShowWelcomeGuide();
   if (searchFocus) {
     const input = document.getElementById(searchFocus.id);
     if (input) { input.focus(); if (searchFocus.start != null) input.setSelectionRange(searchFocus.start, searchFocus.end); }
@@ -869,6 +879,21 @@ function render() {
     const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
     table.querySelectorAll('tbody tr').forEach(row => [...row.cells].forEach((cell, i) => { cell.dataset.label = labels[i] || ''; }));
   });
+}
+function maybeShowWelcomeGuide() {
+  const guide = document.querySelector('#welcome-guide');
+  if (!guide || !state.cloud || !state.signedIn || !state.registered) return;
+  const key = 'lic-portfolio-guide-v1:' + state.registered.toLowerCase();
+  try {
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, 'shown');
+  } catch { /* The profile link remains available if browser storage is disabled. */ }
+  guide.hidden = false;
+  guide.querySelector('[data-action="guide-dismiss"]')?.focus();
+}
+function closeWelcomeGuide() {
+  const guide = document.querySelector('#welcome-guide');
+  if (guide) guide.hidden = true;
 }
 function openPayment(id) {
   const r = state.rows.find(x => x.id === id);
@@ -956,6 +981,13 @@ document.addEventListener('click', async e => {
   const row = e.target.closest('[data-payment]');
   if (row) { openPayment(row.dataset.payment); return; }
   const action = e.target.closest('[data-action]')?.dataset.action;
+  if (action === 'guide-dismiss') { closeWelcomeGuide(); return; }
+  if (action === 'guide-open') {
+    const guide = document.querySelector('#welcome-guide');
+    if (guide) { guide.hidden = false; guide.querySelector('[data-action="guide-dismiss"]')?.focus(); }
+    return;
+  }
+  if (action === 'guide-profile') { closeWelcomeGuide(); navigate('profile'); return; }
   if (action === 'nav-prev' || action === 'nav-next') {
     navOffset = Math.max(0, navOffset + (action === 'nav-next' ? 50 : -50)); await loadNav(); return;
   }
@@ -1126,8 +1158,10 @@ document.querySelector('#global-search-form').addEventListener('submit', e => {
 document.querySelector('#menu-toggle').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
 document.querySelector('#close-drawer').addEventListener('click', closePayment);
 overlay.addEventListener('click', e => { if (e.target === overlay) closePayment(); });
+document.querySelector('#welcome-guide').addEventListener('click', e => { if (e.target.id === 'welcome-guide') closeWelcomeGuide(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !overlay.hidden) closePayment();
+  if (e.key === 'Escape' && !document.querySelector('#welcome-guide').hidden) closeWelcomeGuide();
   if (e.key === 'Tab' && !overlay.hidden) {
     const focusable = [...overlay.querySelectorAll('button:not(:disabled), a[href], summary, input:not([type="hidden"]), select, textarea')];
     const first = focusable[0], last = focusable[focusable.length - 1];

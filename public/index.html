@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102c39">
   <title>LIC Portfolio · Employee workspace</title>
+  <link rel="icon" href="/brand-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/theme.css">
   <script src="/app.js" type="module"></script>
@@ -13,9 +14,7 @@
   <div class="shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 40 40" fill="none"><path d="M20 5 32 10v9c0 8-5 13-12 16C13 32 8 27 8 19v-9L20 5Z" stroke="currentColor" stroke-width="2.4"/><path d="M13 20c2-5 5-7 7-7s5 2 7 7c-3-1-5-1-7 1-2-2-4-2-7-1Zm7 1v7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </div>
+        <img class="brand-mark" src="/brand-mark.svg" alt="" width="43" height="43">
         <div><strong>LIC Portfolio</strong><span>Employee workspace</span></div>
       </div>
       <div class="nav-label">WORKSPACE</div>
@@ -54,6 +53,21 @@
       <div id="drawer-content"></div>
     </div>
   </div>
+  <section id="welcome-guide" class="welcome-overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
+    <div class="welcome-card">
+      <button class="welcome-close" type="button" data-action="guide-dismiss" aria-label="Close quick start guide">×</button>
+      <span class="welcome-kicker">YOUR WORKSPACE IS READY</span>
+      <h2 id="welcome-title">A quick start for your LIC portfolio</h2>
+      <p class="welcome-intro">Here are three useful first steps. You can come back to this guide from your profile.</p>
+      <div class="welcome-steps">
+        <article><span>01</span><div><h3>Connect your LIC report inbox</h3><p>Open Profile &amp; settings to link Gmail and import eligible LIC reports.</p></div></article>
+        <article><span>02</span><div><h3>Build your client list</h3><p>Add a client and policy manually, or scan a policy document to prefill details.</p></div></article>
+        <article><span>03</span><div><h3>Explore plans and premiums</h3><p>Search the plan catalog, review eligibility, and compare available illustrations.</p></div></article>
+      </div>
+      <div class="welcome-actions"><button class="secondary" type="button" data-action="guide-dismiss">I’ll explore first</button><button class="primary" type="button" data-action="guide-profile">Open profile settings</button></div>
+      <a class="welcome-privacy" href="/privacy.html">Read the privacy notice</a>
+    </div>
+  </section>
   <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>

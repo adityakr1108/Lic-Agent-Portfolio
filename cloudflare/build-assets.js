@@ -1,7 +1,7 @@
 import { mkdir, copyFile } from 'node:fs/promises';
 const assets = new URL('./assets/', import.meta.url);
 await mkdir(assets, { recursive: true });
-for (const name of ['index.html', 'app.js', 'scanner.js', 'calculator.js', 'premium-tables.js', 'styles.css', 'theme.css', 'privacy.html']) {
+for (const name of ['index.html', 'app.js', 'scanner.js', 'calculator.js', 'premium-tables.js', 'styles.css', 'theme.css', 'privacy.html', 'brand-mark.svg']) {
   await copyFile(new URL('../public/' + name, import.meta.url), new URL(name, assets));
 }
 await copyFile(new URL('./public/_headers', import.meta.url), new URL('_headers', assets));

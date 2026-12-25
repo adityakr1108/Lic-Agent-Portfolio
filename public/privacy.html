@@ -3,22 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102c39">
   <title>Privacy notice · LIC Portfolio</title>
+  <link rel="icon" href="/brand-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/theme.css">
 </head>
-<body>
-  <main class="content">
-    <section class="panel integration-panel">
+<body class="privacy-page">
+  <main class="privacy-wrap">
+    <a class="privacy-brand" href="/" aria-label="LIC Portfolio home">
+      <img src="/brand-mark.svg" alt="" width="46" height="46">
+      <span><strong>LIC Portfolio</strong><small>Privacy notice</small></span>
+    </a>
+    <article class="panel privacy-card">
+      <span class="privacy-kicker">YOUR DATA AND YOUR CHOICES</span>
       <h1>Privacy notice</h1>
-      <p>LIC Portfolio requests read-only Gmail access after you authorize it. It searches for messages from automailer.sdc@licindia.com and extracts relevant report text and policy details for your private portfolio.</p>
-      <p>Google Workspace data is used to provide the portfolio and synchronization features you request. The use of information received from Google APIs is intended to adhere to the <a href="https://developers.google.com/workspace/workspace-api-user-data-developer-policy">Google Workspace user data policy</a>, including the Limited Use requirements.</p>
-      <p>OAuth tokens, report text and portfolio profiles are encrypted in Cloudflare D1. Account identifiers, report categories, timestamps and due dates are stored as operational metadata. Your portfolio is accessible through your authorized account.</p>
-      <p>Contact fields are optional in structured drafts. Original report text may contain contact details. If you enable private OCR, scanned PDFs may be sent to the administrator-configured OCR service. OCR is disabled by default.</p>
-      <p>For the client camera scanner, image recognition runs in your browser using locally served OCR files. Extracted text is sent to the portfolio service to identify policy fields. The scanner does not store the image or raw text in the portfolio. Saved client details are encrypted in D1.</p>
-      <p>Use Gmail connection to disconnect and delete imported reports and portfolio records. The app also attempts to revoke Google authorization. Sync logs are retained for up to 90 days during active synchronization. Google may retain its own records under its policies.</p>
-      <p><a href="/">Return to the portfolio</a></p>
-    </section>
+      <p class="privacy-lead">This notice explains what LIC Portfolio handles when you use the employee workspace, connect Gmail, or add client and policy details.</p>
+      <p class="privacy-callout"><strong>Workspace operator:</strong> This app is deployed for a private LIC agent workspace. The workspace administrator operates the service and controls access. For privacy questions or a data request, contact the administrator through the support channel provided for your workspace.</p>
+
+      <h2>Information the workspace handles</h2>
+      <ul>
+        <li><strong>Account details:</strong> your registered email, name, self-entered agent or client ID, and mobile number. Signup verifies the email with a one-time code; the ID and mobile number are not checked against LIC systems.</li>
+        <li><strong>Google sign-in:</strong> Google supplies the identity and email needed to authenticate your account.</li>
+        <li><strong>Gmail reports:</strong> if you separately connect Gmail, the app requests read-only Gmail access and looks for LIC report messages from <code>automailer.sdc@licindia.com</code>. Matching report content, extracted fields, message identifiers, and sync metadata can be stored for your workspace.</li>
+        <li><strong>Client and policy records:</strong> details you enter, confirm from an imported report, or save from a document scan, such as client names, policy numbers, plan details, premiums, and due dates.</li>
+        <li><strong>Service metadata:</strong> sign-in and sync timestamps, import status, and limited diagnostics needed to operate the app.</li>
+      </ul>
+
+      <h2>How information is used</h2>
+      <p>Information is used to sign you in, show your portfolio, search and organize client policies, import reports you request, and provide plan and premium tools. Imported or scanned fields can be incomplete; review them against the source before relying on them.</p>
+
+      <h2>Gmail and document scanning</h2>
+      <p>Gmail access is read-only and is separate from Google sign-in. You can choose whether to connect an account. The client document scanner uses browser-side text recognition to help prefill a form. The image is not uploaded by the scanner; extracted text is sent to the workspace service to suggest fields and is not stored by that parsing endpoint. Client details are saved only when you submit the form. Private server-side OCR for imported reports is optional and only runs when the administrator has configured it and the workspace setting is enabled.</p>
+
+      <h2>Storage and service providers</h2>
+      <p>Workspace account, report, and portfolio data is stored in the deployment’s Cloudflare D1 database. Sensitive report content and OAuth credentials are encrypted by the app before storage. Google provides sign-in and Gmail services. Resend delivers signup verification messages. If optional server-side OCR is enabled, report pages may be sent to the administrator-configured OCR service for text recognition. Each provider handles data under its own terms and privacy practices.</p>
+
+      <h2>Access, retention, and deletion</h2>
+      <p>Portfolio data is scoped to the signed-in workspace account. You can disconnect Gmail from Profile &amp; settings; the app deletes the linked imported report data and attempts to revoke Google authorization. This does not necessarily remove manually entered records. To request access, correction, or deletion of account or manually entered data, contact the workspace administrator. Some operational records may remain for a limited period where needed for security, recovery, or service operation.</p>
+
+      <h2>Security</h2>
+      <p>The service uses authenticated access, workspace-scoped records, and application-level encryption for sensitive stored fields. No online service can guarantee absolute security. Keep your Google account secure and sign out on shared devices.</p>
+
+      <h2>Changes and questions</h2>
+      <p>The workspace administrator may update this notice when the app’s data practices change. Contact the administrator through the support channel provided for your deployment with questions or requests.</p>
+      <a class="secondary privacy-back" href="/">Back to LIC Portfolio</a>
+    </article>
+    <p class="privacy-foot">LIC Portfolio · Employee workspace</p>
   </main>
 </body>
 </html>
