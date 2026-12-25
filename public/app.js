@@ -782,6 +782,14 @@ function advisorPlanCards(plans) {
   return '<section class="advisor-sources"><h3>Premium evidence and official sources</h3><p class="advisor-premium-note">The premium calculator uses exact published matches only. No AI-generated or interpolated premium is treated as a quote.</p>'
     + top + (more.length ? '<details class="advisor-more-plans"><summary>Show ' + more.length + ' other catalog matches</summary>' + more.map((plan, i) => card(plan, i + 3)).join('') + '</details>' : '') + '</section>';
 }
+function advisorSearchEvidence(answer) {
+  if (answer.searchStatus === 'not-configured') return '<section class="advisor-search-evidence"><strong>Live LIC search isn’t configured yet</strong><p>Add the Google Vertex Search project ID, data store ID, and API key to the Worker. The recommendation is based on the saved LIC catalog for now.</p></section>';
+  if (answer.searchStatus === 'unavailable') return '<section class="advisor-search-evidence"><strong>Live LIC search is temporarily unavailable</strong><p>The advisor used the saved LIC catalog. Check the Vertex AI Search Worker settings.</p></section>';
+  if (answer.searchStatus === 'no-results') return '<section class="advisor-search-evidence"><strong>No live LIC pages matched this request</strong><p>The advisor used the saved LIC catalog. Check that the Vertex data store has indexed LIC pages.</p></section>';
+  const results = (answer.searchResults || []).map(result => '<article><strong>' + esc(result.title || 'LIC source') + '</strong>'
+    + (result.snippet ? '<p>' + esc(result.snippet) + '</p>' : '') + advisorSourceLink(result.url, 'Open LIC source')).join('');
+  return '<section class="advisor-search-evidence"><strong>Live LIC sources</strong>' + (results || '<p>No official LIC result links were returned.</p>') + '</section>';
+}
 function clearAdvisorAnswer() {
   if (!advisorAnswer) return;
   advisorAnswer = null;
@@ -792,7 +800,7 @@ function advisorPage() {
   const goalNames = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
   const benefits = [['guaranteed-benefit','Guaranteed benefits'],['periodic-payout','Periodic payouts'],['lifelong-cover','Lifelong cover'],['child-benefit','Child focused benefits'],['retirement-income','Retirement income'],['low-premium-cover','Lower-cost life cover'],['unit-linked-growth','Unit-linked investment option']];
   return heading('Plan advisor', 'Get a concise plan fit, evidence and published premium options.', '<button class="secondary" data-page="schemes">Browse plans</button>')
-    + `<section class="advisor-privacy"><span class="advisor-privacy-icon">${icon('shield')}</span><div><strong>Private by design</strong><p>Groq receives LIC plan facts and only the age, goal, coverage, budget and benefit preferences entered below. Client names, contact details, policy numbers and IDs are never sent.</p></div></section>
+    + `<section class="advisor-privacy"><span class="advisor-privacy-icon">${icon('shield')}</span><div><strong>Private by design</strong><p>When live search is configured, Vertex Search and Groq receive only LIC plan facts and the age, goal, coverage, budget and benefit preferences entered below. Client names, contact details, policy numbers and IDs are never sent.</p></div></section>
       <div class="advisor-layout"><section class="panel advisor-form-card"><h2>Client need</h2><p class="detail-copy">Enter general criteria only. Do not type identifying information.</p>
         <div class="advisor-fields"><label>Entry age (years)<input id="advisor-age" type="number" min="0" max="100" value="${esc(advisorInput.age)}" placeholder="e.g. 32"></label>
           <label>Primary goal<select id="advisor-goal">${Object.entries(goalNames).map(([value,label]) => `<option value="${value}" ${advisorInput.goal === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
@@ -805,7 +813,7 @@ function advisorPage() {
         ${advisorError ? `<p class="advisor-error" role="alert">${esc(advisorError)}</p>` : ''}
         <p class="advisor-disclaimer">This is an informational aid, not an LIC quote or financial advice. Verify eligibility, benefits, exclusions and premiums with the linked official brochure and LIC.</p>
       </section><section class="panel advisor-results"><div class="advisor-result-head"><span class="category-tag">AI plan review</span><h2>Best fit and costs</h2><p class="detail-copy">A short recommendation with eligibility checks and sourced premium evidence.</p></div>
-        <div id="advisor-output">${advisorAnswer ? advisorNeedsSummary(advisorAnswer.needs) + `<div class="advisor-answer">${advisorText(advisorAnswer.answer)}</div>` + advisorPlanCards(advisorAnswer.plans || []) : '<div class="advisor-result-empty"><span class="advisor-result-mark">✦</span><strong>Your plan review will appear here</strong><p>Enter the customer’s needs and the advisor will search the current LIC catalog.</p></div>'}</div>
+        <div id="advisor-output">${advisorAnswer ? advisorNeedsSummary(advisorAnswer.needs) + `<div class="advisor-answer">${advisorText(advisorAnswer.answer)}</div>` + advisorSearchEvidence(advisorAnswer) + advisorPlanCards(advisorAnswer.plans || []) : '<div class="advisor-result-empty"><span class="advisor-result-mark">✦</span><strong>Your plan review will appear here</strong><p>Enter the customer’s needs and the advisor will search the current LIC catalog.</p></div>'}</div>
       </section></div>`;
 }
 function schemesPage() {

@@ -19,6 +19,7 @@ The Worker serves the agent application and uses D1 for accounts, encrypted Gmai
    - `RESEND_API_KEY`
    - `GMAIL_ENCRYPTION_KEY`, a base64-encoded random 32-byte key
    - `GROQ_API_KEY`, a Groq API key used only by the private Plan advisor Worker endpoint. Add it with `npx wrangler secret put GROQ_API_KEY`; never add the real key to `.dev.vars.example`, source control, or browser code.
+   - Optional live LIC website search: set secret `GOOGLE_VERTEX_SEARCH_API_KEY`, and variables `GOOGLE_CLOUD_PROJECT_ID` plus `GOOGLE_VERTEX_DATASTORE_ID`. Create a Vertex AI Search website data store restricted to official LIC pages first. Setup and premium-accuracy limits are in [`docs/vertex-ai-search.md`](../docs/vertex-ai-search.md). The Google Programmable Search Engine `cx` from an embed snippet is not used by the Worker.
    - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (optional), for a one-hour cache of listed LIC catalog rows used by Plan advisor. Set both as Worker secrets; the advisor falls back to D1 if Redis is missing or unavailable. Use the Upstash REST URL and token, not the TCP `REDIS_URL`, in Cloudflare Workers.
 5. Signup verifies ownership of the entered email by a ten-minute OTP. The entered agent ID and mobile number are self-declared. No LIC registry or mobile verification service is connected.
 

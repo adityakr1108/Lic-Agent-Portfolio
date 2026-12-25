@@ -513,6 +513,11 @@ tbody tr:hover { background: #f2f9f7; }
 .offline-notice strong { color: #49390e; }
 .advisor-premium-note { color: var(--muted); }
 .advisor-source-links { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.advisor-search-evidence { display: grid; gap: 8px; margin: 0 0 16px; padding: 13px; border: 1px solid var(--line); border-radius: 12px; background: #f7fbfa; font-size: 13px; }
+.advisor-search-evidence > strong { color: var(--ink); }
+.advisor-search-evidence article { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+.advisor-search-evidence article p, .advisor-search-evidence > p { margin: 0; color: var(--muted); line-height: 1.45; }
+.advisor-search-evidence a { color: #08746d; }
 @media (max-width: 980px) { .advisor-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 540px) {
   .advisor-form-card, .advisor-results { padding: 16px; }
