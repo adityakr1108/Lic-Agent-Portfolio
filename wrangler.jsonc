@@ -1,0 +1,33 @@
+{
+  "name": "lic-policy-portfolio",
+  "main": "cloudflare/src/index.js",
+  "compatibility_date": "2026-12-24",
+  "routes": [{ "pattern": "agentfolio.adityakr1108.tech", "custom_domain": true }],
+  "secrets": {
+    "required": [
+      "GMAIL_ENCRYPTION_KEY",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+      "GOOGLE_REDIRECT_URI",
+      "GOOGLE_SIGNIN_REDIRECT_URI",
+      "RESEND_API_KEY"
+    ]
+  },
+  "assets": {
+    "directory": "./cloudflare/assets",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "lic-policy-db",
+    "database_id": "5d5b136d-7dab-4594-b531-83a344093bea",
+    "migrations_dir": "cloudflare/migrations"
+  }],
+  "queues": {
+    "producers": [{ "binding": "GMAIL_QUEUE", "queue": "lic-gmail-imports" }],
+    "consumers": [{ "queue": "lic-gmail-imports", "max_batch_size": 1, "max_batch_timeout": 1, "max_concurrency": 10, "max_retries": 3 }]
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}

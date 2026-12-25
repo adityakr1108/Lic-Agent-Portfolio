@@ -31,7 +31,12 @@ build root is set to `cloudflare` instead, use `npm ci` for installation,
 
 Use Node.js 24. From this directory run `npm ci` and `npx wrangler login`. Create a D1 database with `npx wrangler d1 create lic-policy-db` and put its UUID in `wrangler.jsonc`. Run `npm run migrate:remote` and `npm run deploy`. The deployment prints the actual Worker URL. Register that hostname in Google Cloud and set the secrets above.
 
-GitHub Actions also runs migrations, tests and deployment on pushes to main. Configure repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers and D1 permissions. The workflow can manually seed the existing LIC catalog. No sample customer data is returned by the cloud app.
+GitHub Actions runs tests on pushes to main and pull requests. Cloudflare
+Workers Builds owns production deployment on pushes to main. Configure its
+root directory as `/`, build command as `npm run build` and deploy command as
+`npm run deploy`. The root Wrangler configuration also targets the Worker
+backend if the default Wrangler command is used. The deploy script applies
+D1 migrations. No sample customer data is returned by the cloud app.
 
 For local development copy `.dev.vars.example` to `.dev.vars`, add the secrets and register `http://localhost:8787/auth/signin/callback` and `http://localhost:8787/auth/google/callback` in Google Cloud. Run `npm run migrate:local` then `npm run dev`. Never commit `.dev.vars`.
 

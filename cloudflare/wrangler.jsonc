@@ -4,6 +4,16 @@
   "routes": [{ "pattern": "agentfolio.adityakr1108.tech", "custom_domain": true }],
   "main": "src/index.js",
   "compatibility_date": "2026-12-24",
+  "secrets": {
+    "required": [
+      "GMAIL_ENCRYPTION_KEY",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+      "GOOGLE_REDIRECT_URI",
+      "GOOGLE_SIGNIN_REDIRECT_URI",
+      "RESEND_API_KEY"
+    ]
+  },
   "assets": {
     "directory": "./assets",
     "binding": "ASSETS",

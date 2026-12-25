@@ -74,6 +74,7 @@ export function calculatorPage(records) {
   const sample = values.source === 'sample';
   const plan = plans[values.plan];
   return `<div class="page-heading"><div><h1>Premium calculator</h1><p class="subtitle">Explore LIC illustrative premiums or calculate from a verified quote.</p></div></div>
+    <p class="calc-note">Fund NAV is the price per unit of a unit-linked fund. It does not determine the insurance premium. <button type="button" class="text-button" data-page="fundnav">View Fund NAV</button></p>
     ${notice ? `<p class="catalog-warning">${escape(notice)}</p>` : ''}
     <div class="calc-layout"><section class="panel calc-panel"><div class="calc-section-title"><span class="calc-step">01</span><div><h2>Policy details</h2><p>Choose the source and enter the policy terms.</p></div></div>
     <form id="premium-calculator" autocomplete="off">
