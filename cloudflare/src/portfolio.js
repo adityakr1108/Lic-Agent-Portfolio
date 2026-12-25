@@ -108,6 +108,18 @@ export async function draftStatements(env, agent, messageId, report, contact) {
     SELECT ?,json_extract(value,'$.id'),?,json_extract(value,'$.cipher'),? FROM json_each(?)`,
     agent, messageId, Date.now(), JSON.stringify(rows))] : [];
 }
+export async function invalidatePortfolioCache(env, agent) {
+  const redisUrl = String(env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+  if (!redisUrl || !env.UPSTASH_REDIS_REST_TOKEN) return;
+  try {
+    const owner = await indexHash(await indexKey(env), agent, 'redis-cache-owner');
+    await fetch(redisUrl, {
+      method: 'POST', signal: AbortSignal.timeout(1500),
+      headers: { Authorization: 'Bearer ' + env.UPSTASH_REDIS_REST_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['INCR', 'policymitra:portfolio:revision:v1:' + owner])
+    });
+  } catch { /* Cache invalidation must never interrupt a successful D1 write. */ }
+}
 async function clientDetail(env, agent, id) {
   const row = await one(env.DB, 'SELECT * FROM clients WHERE agent_id=? AND id=?', agent, id);
   if (!row) return null;
@@ -245,6 +257,7 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
   ];
   if (!automatic) ops.push(stmt(env.DB, "UPDATE portfolio_drafts SET state='accepted' WHERE agent_id=? AND id=? AND state='pending'", agent, draft.id));
   await env.DB.batch(ops);
+  await invalidatePortfolioCache(env, agent);
   return reply({ clientId, policyId });
 }
 
@@ -283,6 +296,7 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
       }
     }
     const end = Math.min(rows.length, job.cursor + limit);
+    let activityChanged = false;
     for (let i = job.cursor; i < end; i++) {
       const fields = { ...rows[i] };
       if (!isClientActivity(fields, reportRow.report_type)) {
@@ -308,8 +322,10 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
       await stmt(env.DB, `INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher,generation,policy_hash,link_checked) VALUES (?,?,?,?,?,?,?,1)
         ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher,policy_hash=excluded.policy_hash,link_checked=1`, job.agent_id, id, job.message_id, reportRow.received_at,
         await seal(env, JSON.stringify(data), 'entry:' + job.agent_id + ':' + id), job.generation, hash).run();
+      activityChanged = true;
       await stmt(env.DB, 'UPDATE portfolio_imports SET cursor=? WHERE agent_id=? AND message_id=? AND generation=?', i + 1, job.agent_id, job.message_id, job.generation).run();
     }
+    if (activityChanged) await invalidatePortfolioCache(env, job.agent_id);
     if (end >= rows.length) await stmt(env.DB, `UPDATE portfolio_imports SET state=?,
       active_generation=CASE WHEN ? THEN generation ELSE active_generation END WHERE agent_id=? AND message_id=? AND generation=?`,
       rows.length ? 'done' : 'unrecognized', rows.length ? 1 : 0, job.agent_id, job.message_id, job.generation).run();

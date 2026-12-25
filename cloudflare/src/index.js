@@ -33,7 +33,17 @@ async function portfolioGet(request, env, agent) {
   const redisUrl = String(env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
   const redisToken = env.UPSTASH_REDIS_REST_TOKEN;
   const agentTag = privateRead ? await indexHash(await indexKey(env), agent, 'redis-cache-owner') : '';
-  const cacheKey = 'policymitra:portfolio:v2:' + agentTag + ':' + url.pathname + url.search;
+  const revisionKey = 'policymitra:portfolio:revision:v1:' + agentTag;
+  let revision = '0';
+  if (privateRead && redisUrl && redisToken) {
+    try {
+      const response = await fetch(redisUrl + '/get/' + encodeURIComponent(revisionKey), {
+        headers: { Authorization: 'Bearer ' + redisToken }, signal: AbortSignal.timeout(1500)
+      });
+      if (response.ok) revision = String((await response.json()).result || '0');
+    } catch { /* Revision lookup is optional; D1 remains available. */ }
+  }
+  const cacheKey = 'policymitra:portfolio:v3:' + agentTag + ':' + revision + ':' + url.pathname + url.search;
   if (privateRead && redisUrl && redisToken) {
     try {
       const cached = await fetch(redisUrl + '/get/' + encodeURIComponent(cacheKey), {
@@ -54,7 +64,7 @@ async function portfolioGet(request, env, agent) {
       await fetch(redisUrl, {
         method: 'POST', signal: AbortSignal.timeout(2000),
         headers: { Authorization: 'Bearer ' + redisToken, 'Content-Type': 'application/json' },
-        body: JSON.stringify(['SET', cacheKey, cipher, 'EX', 30])
+        body: JSON.stringify(['SET', cacheKey, cipher, 'EX', 300])
       });
     } catch { /* Cache writes never block a successful D1 response. */ }
   }
