@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { samplePremium, calculatePremium, calculatorPage, selectCalculatorScheme, findPlans } from '../../public/calculator.js';
+import { samplePremium, calculatePremium, calculatorPage, selectCalculatorScheme, findPlans, ageFromDob } from '../../public/calculator.js';
 import { tablePremium } from '../../public/premium-tables.js';
 
 test('brochure samples match only the published combinations', () => {
@@ -41,10 +41,18 @@ test('policy selection opens the simplified calculator with the exact catalog ve
   const html = calculatorPage([scheme]);
   assert.match(html, /Example plan/);
   assert.match(html, /role="combobox"/);
-  assert.match(html, /Payment frequency/);
+  assert.match(html, /Date of birth/);
+  assert.doesNotMatch(html, /Enter a verified quote|name="frequency"/);
   assert.match(html, /<button type="submit"[^>]*id="calc-submit">Calculate premium<\/button>/);
   assert.match(html, /id="calc-status"[^>]*role="status"/);
   assert.equal(selectCalculatorScheme(null), false);
+});
+test('date of birth calculates completed age and rejects invalid dates', () => {
+  const today = new Date(2026, 11, 25, 12);
+  assert.equal(ageFromDob('2003-12-26', today), 22);
+  assert.equal(ageFromDob('2003-12-25', today), 23);
+  assert.equal(ageFromDob('2003-02-30', today), null);
+  assert.equal(ageFromDob('2030-01-01', today), null);
 });
 
 test('plan search matches prefixes, numbers, versions and minor typos', () => {
