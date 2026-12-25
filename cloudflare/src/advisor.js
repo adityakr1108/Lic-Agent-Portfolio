@@ -157,10 +157,17 @@ async function calculatePlanEstimate(needs, planNo) {
       if (!page.ok) { console.warn('Premium calculator page returned HTTP ' + page.status + ' for plan ' + code); return null; }
       stage = 'provider-page-response';
       const html = await page.text();
-      const attr = (tag, name) => tag.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*[\"']([^\"']*)[\"']", 'i'))?.[1];
+      if (typeof html !== 'string' || !html.trim()) {
+        console.warn('Premium calculator returned an empty page for plan ' + code);
+        return null;
+      }
+      stage = 'provider-page-parse';
+      const attr = (tag, name) => typeof tag === 'string'
+        ? tag.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*[\"']([^\"']*)[\"']", 'i'))?.[1]
+        : null;
       const tags = html.match(/<(?:meta|input)\b[^>]*>/gi) || [];
       const csrfToken = tags.map(tag => {
-        const type = tag.match(/^<(meta|input)/i)?.[1]?.toLowerCase();
+        const type = typeof tag === 'string' ? tag.match(/^<(meta|input)/i)?.[1]?.toLowerCase() : null;
         if (type === 'meta' && attr(tag, 'name')?.toLowerCase() === 'csrf-token') return attr(tag, 'content');
         if (type === 'input' && attr(tag, 'name') === '_token') return attr(tag, 'value');
         return null;
