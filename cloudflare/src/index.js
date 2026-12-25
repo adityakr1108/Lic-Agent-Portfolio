@@ -6,7 +6,7 @@ import { portfolioRoute } from './portfolio.js';
 import { dispatchPortfolioImports, consumePortfolioImport, dispatchPortfolioLinks, consumePortfolioLinks } from './portfolio.js';
 import { runNavTick, navRoute } from './nav.js';
 import { advisorRoute } from './advisor.js';
-import { seal, open } from './vault.js';
+import { seal, open, indexKey, indexHash } from './vault.js';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
@@ -32,7 +32,8 @@ async function portfolioGet(request, env, agent) {
   const privateRead = request.method === 'GET' && /^\/api\/portfolio\/(?:activity|summary|clients)(?:\/|$)/.test(url.pathname);
   const redisUrl = String(env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
   const redisToken = env.UPSTASH_REDIS_REST_TOKEN;
-  const cacheKey = 'policymitra:portfolio:v1:' + agent + ':' + url.pathname + url.search;
+  const agentTag = privateRead ? await indexHash(await indexKey(env), agent, 'redis-cache-owner') : '';
+  const cacheKey = 'policymitra:portfolio:v2:' + agentTag + ':' + url.pathname + url.search;
   if (privateRead && redisUrl && redisToken) {
     try {
       const cached = await fetch(redisUrl + '/get/' + encodeURIComponent(cacheKey), {
