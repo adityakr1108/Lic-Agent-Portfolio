@@ -444,16 +444,21 @@ tbody tr:hover { background: #f2f9f7; }
 .advisor-result-empty strong { color: var(--ink); }
 .advisor-result-empty p { max-width: 360px; margin: 0; line-height: 1.5; }
 .advisor-result-mark { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 3px; border-radius: 14px; background: #e5f3f0; color: #08746d; }
-.advisor-answer { padding: 18px 0 5px; line-height: 1.65; overflow-wrap: anywhere; }
+.advisor-answer { display: grid; gap: 12px; padding: 18px 0 16px; line-height: 1.6; overflow-wrap: anywhere; }
 .advisor-answer h3 { margin: 17px 0 6px; font-size: 16px; }
-.advisor-answer p { margin: 8px 0; }
+.advisor-answer p { margin: 0; }
 .advisor-answer ul { padding-left: 22px; }
 .advisor-answer li { margin: 5px 0; }
+.advisor-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.advisor-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.advisor-table th, .advisor-table td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.advisor-table th { color: var(--ink); background: #eef5f4; font-weight: 700; }
+.advisor-table tr:last-child td { border-bottom: 0; }
 .advisor-sources { border-top: 1px solid var(--line); padding-top: 15px; }
 .advisor-sources h3 { margin: 0 0 10px; font-size: 15px; }
 .advisor-sources > div { display: grid; gap: 5px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .advisor-sources a { color: #08746d; }
-.advisor-plan-result { display: grid; gap: 7px; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.advisor-plan-result { display: grid; gap: 10px; margin: 10px 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 3px 12px #17333b08; font-size: 13px; }
 .advisor-plan-result > div:first-child strong, .advisor-plan-result > div:first-child small { display: block; }
 .advisor-plan-result > div:first-child small { color: var(--muted); margin-top: 3px; }
 .advisor-plan-result p { margin: 0; }

@@ -83,6 +83,38 @@ function promptPlan(context, exactPremiumExamples) {
   };
 }
 
+const ADVISOR_CATALOG_CACHE_KEY = 'policymitra:advisor:listed-plans:v1';
+async function listedPlans(env) {
+  const redisUrl = String(env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+  const redisToken = env.UPSTASH_REDIS_REST_TOKEN;
+  if (redisUrl && redisToken) {
+    try {
+      const cached = await fetch(redisUrl + '/get/' + encodeURIComponent(ADVISOR_CATALOG_CACHE_KEY), {
+        headers: { Authorization: 'Bearer ' + redisToken }, signal: AbortSignal.timeout(2500)
+      });
+      if (cached.ok) {
+        const value = (await cached.json()).result;
+        if (typeof value === 'string') {
+          const rows = JSON.parse(value);
+          if (Array.isArray(rows)) return rows;
+        }
+      }
+    } catch { /* Redis is an optional cache; fall through to D1. */ }
+  }
+
+  const rows = (await env.DB.prepare("SELECT id,name,plan_no,uin,category,status,listing_json,details_json FROM plans WHERE status='Listed' ORDER BY category,name").all()).results || [];
+  if (redisUrl && redisToken) {
+    try {
+      await fetch(redisUrl, {
+        method: 'POST', signal: AbortSignal.timeout(2500),
+        headers: { Authorization: 'Bearer ' + redisToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify(['SET', ADVISOR_CATALOG_CACHE_KEY, JSON.stringify(rows), 'EX', 3600])
+      });
+    } catch { /* The advisor can still serve uncached D1 results. */ }
+  }
+  return rows;
+}
+
 export async function advisorRoute(request, env) {
   const url = new URL(request.url);
   if (request.method !== 'POST') return reply({ error: 'Method not allowed.' }, 405);
@@ -116,7 +148,7 @@ export async function advisorRoute(request, env) {
 
   let phase = 'catalog';
   try {
-    const allRows = (await env.DB.prepare("SELECT id,name,plan_no,uin,category,status,listing_json,details_json FROM plans WHERE status='Listed' ORDER BY category,name").all()).results || [];
+    const allRows = await listedPlans(env);
     const needs = { age, goal, sumAssured, term, annualBudget, mode, benefits };
     const ranked = allRows.map(row => ({ row, context: planContext(row) }))
       .map(item => ({ ...item, score: candidateScore(item.row, item.context, needs) }))

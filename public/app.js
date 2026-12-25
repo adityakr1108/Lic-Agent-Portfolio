@@ -666,15 +666,27 @@ function comparePage() {
 function advisorText(text) {
   const lines = String(text || '').split(/\r?\n/), html = [];
   let list = [];
+  const inline = value => esc(value).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>');
   const flush = () => { if (list.length) { html.push('<ul>' + list.map(x => '<li>' + esc(x).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') + '</li>').join('') + '</ul>'); list = []; } };
-  for (const raw of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
     const line = raw.trim();
     if (!line) { flush(); continue; }
+    if (/^\|.*\|$/.test(line) && i + 1 < lines.length && /^\|?[\s|:-]+\|?$/.test(lines[i + 1].trim())) {
+      flush();
+      const cells = value => value.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+      const headers = cells(line);
+      i++;
+      const rows = [];
+      while (i + 1 < lines.length && /^\|.*\|$/.test(lines[i + 1].trim())) rows.push(cells(lines[++i]));
+      html.push('<div class="advisor-table-wrap"><table class="advisor-table"><thead><tr>' + headers.map(cell => '<th>' + inline(cell) + '</th>').join('') + '</tr></thead><tbody>' + rows.map(row => '<tr>' + headers.map((_, index) => '<td>' + inline(row[index] || '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+      continue;
+    }
     if (/^[-*]\s+/.test(line)) { list.push(line.replace(/^[-*]\s+/, '')); continue; }
     flush();
     const heading = line.match(/^#{1,3}\s+(.+)$/);
-    if (heading) html.push('<h3>' + esc(heading[1]) + '</h3>');
-    else html.push('<p>' + esc(line).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') + '</p>');
+    if (heading) html.push('<h3>' + inline(heading[1]) + '</h3>');
+    else html.push('<p>' + inline(line) + '</p>');
   }
   flush();
   return html.join('');
@@ -689,7 +701,7 @@ function advisorPage() {
   const goalNames = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
   const benefits = [['guaranteed-benefit','Guaranteed benefits'],['periodic-payout','Periodic payouts'],['lifelong-cover','Lifelong cover'],['child-benefit','Child focused benefits'],['retirement-income','Retirement income'],['low-premium-cover','Lower-cost life cover'],['unit-linked-growth','Unit-linked investment option']];
   return heading('Plan advisor', 'Describe the customer’s needs and find suitable LIC plans.', '<button class="secondary" data-page="schemes">Browse plans</button>')
-    + `<section class="advisor-privacy"><span class="advisor-privacy-icon">${icon('shield')}</span><div><strong>Private by design</strong><p>Grok receives LIC plan facts and only the age, goal, coverage, budget and benefit preferences entered below. Client names, contact details, policy numbers and IDs are never sent.</p></div></section>
+    + `<section class="advisor-privacy"><span class="advisor-privacy-icon">${icon('shield')}</span><div><strong>Private by design</strong><p>Groq receives LIC plan facts and only the age, goal, coverage, budget and benefit preferences entered below. Client names, contact details, policy numbers and IDs are never sent.</p></div></section>
       <div class="advisor-layout"><section class="panel advisor-form-card"><h2>Client need</h2><p class="detail-copy">Enter general criteria only. Do not type identifying information.</p>
         <div class="advisor-fields"><label>Entry age (years)<input id="advisor-age" type="number" min="0" max="100" value="${esc(advisorInput.age)}" placeholder="e.g. 32"></label>
           <label>Primary goal<select id="advisor-goal">${Object.entries(goalNames).map(([value,label]) => `<option value="${value}" ${advisorInput.goal === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>

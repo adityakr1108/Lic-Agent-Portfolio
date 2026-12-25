@@ -19,6 +19,7 @@ The Worker serves the agent application and uses D1 for accounts, encrypted Gmai
    - `RESEND_API_KEY`
    - `GMAIL_ENCRYPTION_KEY`, a base64-encoded random 32-byte key
    - `GROQ_API_KEY`, a Groq API key used only by the private Plan advisor Worker endpoint. Add it with `npx wrangler secret put GROQ_API_KEY`; never add the real key to `.dev.vars.example`, source control, or browser code.
+   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (optional), for a one-hour cache of listed LIC catalog rows used by Plan advisor. Set both as Worker secrets; the advisor falls back to D1 if Redis is missing or unavailable. Use the Upstash REST URL and token, not the TCP `REDIS_URL`, in Cloudflare Workers.
 5. Signup verifies ownership of the entered email by a ten-minute OTP. The entered agent ID and mobile number are self-declared. No LIC registry or mobile verification service is connected.
 
 Generate a key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Back it up securely. Changing it makes existing encrypted data unreadable without migration.
@@ -66,6 +67,9 @@ client IDs. The response is not saved in D1, and the Worker does not log request
 or response contents. Review the Groq privacy terms before enabling this
 provider for your workspace. The advisor is an
 informational aid; verify every claim and quote against the linked LIC brochure.
+Listed plan rows are cached in Upstash Redis for up to one hour to reduce D1
+reads. The cache contains public LIC catalog data only; customer criteria and
+advisor responses are not cached there.
 
 ## Fund NAV scheduler
 
