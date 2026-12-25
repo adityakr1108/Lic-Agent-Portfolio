@@ -54,7 +54,7 @@ export async function authRoute(request, env) {
       if (!env.RESEND_API_KEY) return reply({ error: 'Email delivery is not configured.' }, 503);
       const name = String(input.name || '').trim().slice(0, 100), clientId = String(input.clientId || '').trim().slice(0, 80);
       const mobile = String(input.mobile || '').replace(/[\s()-]/g, '');
-      if (!name || !clientId || !/^\+?\d{10,15}$/.test(mobile)) return reply({ error: 'Enter name, LIC agent ID and a valid mobile number.' }, 400);
+      if (!name || !clientId || !/^\+?\d{10,15}$/.test(mobile)) return reply({ error: 'Enter your name, agent ID and a valid mobile number.' }, 400);
       const ip = request.headers.get('CF-Connecting-IP') || 'local';
       if (!await limit(env, 'ip:' + ip, 20, 3600000) || !await limit(env, 'email:' + email, 5, 3600000)) return reply({ error: 'Too many requests. Try later.' }, 429);
       if (await one(db, 'SELECT email FROM registrations WHERE email=?', email)) return reply({ error: 'Account already registered. Sign in with Google.' }, 409);
@@ -67,7 +67,7 @@ export async function authRoute(request, env) {
         expires_at=excluded.expires_at,attempts=0,sent_at=excluded.sent_at`, email, profile, digest, Date.now() + 600000, Date.now());
       const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: {
         Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json'
-      }, body: JSON.stringify({ from: 'no-reply@adityakr1108.tech', to: [email], subject: 'LIC Portfolio verification code',
+      }, body: JSON.stringify({ from: 'no-reply@adityakr1108.tech', to: [email], subject: 'PolicyMitra verification code',
         text: 'Your verification code is ' + code + '. It expires in 10 minutes.' }), signal: AbortSignal.timeout(15000) });
       if (!res.ok) {
         await run(db, 'DELETE FROM signup_codes WHERE email=? AND code_hash=?', email, digest);

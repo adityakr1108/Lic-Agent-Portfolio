@@ -193,7 +193,7 @@ function accountPage() {
     ? '<p class="auth-copy">Sign in with the Google account registered for your LIC workspace.</p><a class="primary auth-google" href="/auth/signin"><span class="google-g">G</span>Continue with Google</a>'
     : authMode === 'signup'
       ? '<p class="auth-copy">Set up your secure workspace to manage clients and policies.</p><form id="signup-form" class="auth-form">'
-        + '<label>LIC agent / client ID<input name="clientId" required maxlength="80" autocomplete="username" placeholder="Enter your registered ID"></label>'
+        + '<label>Agent / client ID<input name="clientId" required maxlength="80" autocomplete="username" placeholder="Enter your registered ID"></label>'
         + '<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Your name"></label>'
         + '<label>Mobile number<input name="mobile" type="tel" required autocomplete="tel" placeholder="+91"></label>'
         + '<label>Registered email address<input name="email" type="email" required autocomplete="email" placeholder="name@example.com"></label>'
@@ -201,16 +201,16 @@ function accountPage() {
       : '<p class="auth-copy">Enter the six-digit code sent to <strong>' + esc(signupEmail) + '</strong>.</p>'
         + '<form id="verify-form" class="auth-form"><label>Email verification code<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="000000"></label>'
         + '<button class="primary" type="submit">Verify email</button></form>';
-  return '<main class="auth-shell"><section class="auth-card"><div class="auth-brand"><img class="account-mark" src="/brand-mark.svg" alt=""><span>'
-    + 'LIC Portfolio<small>Agent workspace</small></span></div>'
-    + '<div class="auth-eyebrow">SECURE WORKSPACE ACCESS</div><h1>' + heading + '</h1>' + body
-    + (authMode !== 'verify' ? '<div class="auth-switch"><span>' + (authMode === 'signin' ? 'New to LIC Portfolio?' : 'Already have an account?')
+  return '<section class="auth-shell" aria-labelledby="auth-page-title"><section class="auth-card"><div class="auth-brand"><img class="account-mark" src="/brand-mark.svg" alt=""><span>'
+    + 'PolicyMitra<small>Independent agent workspace</small></span></div>'
+    + '<div class="auth-eyebrow">SECURE WORKSPACE ACCESS</div><h1 id="auth-page-title">PolicyMitra</h1><h2 class="auth-mode-title">' + heading + '</h2>' + body
+    + (authMode !== 'verify' ? '<div class="auth-switch"><span>' + (authMode === 'signin' ? 'New to PolicyMitra?' : 'Already have an account?')
       + '</span><button type="button" data-action="' + (authMode === 'signin' ? 'show-signup' : 'show-signin') + '">'
       + (authMode === 'signin' ? 'Create account' : 'Sign in') + '</button></div>' : '')
-    + '<footer class="auth-footer"><a href="/privacy.html">Privacy notice</a><span>·</span> Your client data stays private</footer></section>'
+    + '<footer class="auth-footer"><a href="/privacy.html">Privacy notice</a><span>·</span><a href="/terms.html">Terms of use</a></footer></section>'
     + '<aside class="auth-aside"><img class="auth-aside-mark" src="/brand-mark.svg" alt=""><p>YOUR BUSINESS, IN GOOD HANDS</p>'
-    + '<h2>One clear view of your LIC portfolio.</h2><span>Keep client details, policy records and premium activity organized in one secure workspace.</span>'
-    + '<div class="auth-aside-foot">LIC Portfolio <span>Built for your day-to-day work</span></div></aside></main>';
+    + '<h2>A clearer way to manage your book of business.</h2><span>Organize client records, policy details and premium activity in one private workspace.</span>'
+    + '<div class="auth-aside-foot">PolicyMitra <span>Independent agent workspace</span></div></aside></section>';
 }
 function relevantRows() {
   const now = new Date();

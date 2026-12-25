@@ -15,7 +15,7 @@ The Worker serves the agent application and uses D1 for accounts, encrypted Gmai
    - `GOOGLE_SIGNIN_REDIRECT_URI`, `GOOGLE_REDIRECT_URI` with the exact URLs above
    - `RESEND_API_KEY`
    - `GMAIL_ENCRYPTION_KEY`, a base64-encoded random 32-byte key
-5. Signup verifies ownership of the entered email by a ten-minute OTP. The entered LIC agent ID and mobile number are self-declared. No LIC registry or mobile verification service is connected.
+5. Signup verifies ownership of the entered email by a ten-minute OTP. The entered agent ID and mobile number are self-declared. No LIC registry or mobile verification service is connected.
 
 Generate a key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Back it up securely. Changing it makes existing encrypted data unreadable without migration.
 

@@ -205,4 +205,4 @@ http.createServer(async (req, res) => {
     if (!res.headersSent) json(res, 400, { error: error.message || 'Request failed.' });
     else res.end();
   }
-}).listen(port, '127.0.0.1', () => console.log(`LIC Portfolio is running at http://localhost:${port}`));
+}).listen(port, '127.0.0.1', () => console.log(`PolicyMitra is running at http://localhost:${port}`));

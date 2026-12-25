@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102c39">
-  <title>LIC Portfolio · Employee workspace</title>
+  <title>PolicyMitra</title>
+  <meta name="application-name" content="PolicyMitra">
+  <meta property="og:site_name" content="PolicyMitra">
+  <meta name="description" content="PolicyMitra helps insurance agents organize client policies, review LIC reports, and explore plan information. An independent agent workspace.">
   <link rel="icon" href="/brand-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/theme.css">
@@ -15,7 +18,7 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <img class="brand-mark" src="/brand-mark.svg" alt="" width="43" height="43">
-        <div><strong>LIC Portfolio</strong><span>Employee workspace</span></div>
+        <div><strong>PolicyMitra</strong><span>Independent agent workspace</span></div>
       </div>
       <div class="nav-label">WORKSPACE</div>
       <nav class="nav" aria-label="Workspace">
@@ -37,14 +40,23 @@
     <div class="main-wrap">
       <header class="topbar">
         <button id="menu-toggle" class="icon-button menu-toggle" aria-label="Open navigation"><span data-icon="menu"></span></button>
-        <strong class="mobile-brand">LIC Portfolio</strong>
+        <strong class="mobile-brand">PolicyMitra</strong>
         <div class="breadcrumb"><span>Workspace</span><span data-icon="chevron"></span><strong id="crumb">Overview</strong></div>
         <div class="top-actions">
           <form class="search-box" id="global-search-form" role="search"><span data-icon="search"></span><input id="global-search" type="search" placeholder="Search clients, policies, plans" aria-label="Search clients, policies and plans" autocomplete="off"><kbd>/</kbd></form>
           <button class="top-avatar" data-page="profile" title="Profile &amp; settings" aria-label="Open profile and settings">LE</button>
         </div>
       </header>
-      <main id="main-content" class="content" aria-live="polite"></main>
+      <main id="main-content" class="content" aria-live="polite">
+        <section class="public-home" aria-labelledby="public-home-title">
+          <img src="/brand-mark.svg" width="64" height="64" alt="" fetchpriority="high">
+          <p class="auth-eyebrow">INDEPENDENT AGENT WORKSPACE</p>
+          <h1 id="public-home-title">PolicyMitra</h1>
+          <p>Organize client policy records, review LIC reports, and explore insurance plan information in one private workspace.</p>
+          <p class="public-home-note">An independent tool for insurance agents. Not an official LIC website or service.</p>
+          <nav aria-label="PolicyMitra information"><a href="/auth/signin">Sign in</a><a href="/privacy.html">Privacy notice</a><a href="/terms.html">Terms of use</a></nav>
+        </section>
+      </main>
     </div>
   </div>
   <div id="overlay" class="overlay" hidden>
@@ -57,7 +69,7 @@
     <div class="welcome-card">
       <button class="welcome-close" type="button" data-action="guide-dismiss" aria-label="Close quick start guide">×</button>
       <span class="welcome-kicker">YOUR WORKSPACE IS READY</span>
-      <h2 id="welcome-title">A quick start for your LIC portfolio</h2>
+      <h2 id="welcome-title">A quick start for your PolicyMitra workspace</h2>
       <p class="welcome-intro">Here are three useful first steps. You can come back to this guide from your profile.</p>
       <div class="welcome-steps">
         <article><span>01</span><div><h3>Connect your LIC report inbox</h3><p>Open Profile &amp; settings to link Gmail and import eligible LIC reports.</p></div></article>

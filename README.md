@@ -1,8 +1,8 @@
-# LIC Portfolio
+# PolicyMitra
 
 For the deployable Cloudflare Worker, signup, Google sign-in, D1 pipelines and GitHub Actions setup, see [cloudflare/README.md](cloudflare/README.md). The Node server below is a separate local prototype.
 
-A local employee workspace for reviewing customer premium notifications. The initial dashboard uses clearly labeled sample records. Connect an authorized Gmail account to import matching notifications.
+An independent insurance-agent workspace for reviewing client policy records and premium notifications. The initial dashboard uses clearly labeled sample records. Connect an authorized Gmail account to import matching notifications. PolicyMitra is not an official LIC website or service.
 
 ## Run locally
 
