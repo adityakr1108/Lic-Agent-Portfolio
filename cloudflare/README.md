@@ -36,12 +36,31 @@ build root is set to `cloudflare` instead, use `npm ci` for installation,
 
 Use Node.js 24. From this directory run `npm ci` and `npx wrangler login`. Create a D1 database with `npx wrangler d1 create lic-policy-db` and put its UUID in `wrangler.jsonc`. Run `npm run migrate:remote` and `npm run deploy`. The deployment prints the actual Worker URL. Register that hostname in Google Cloud and set the secrets above.
 
-GitHub Actions runs tests on pushes to main and pull requests. Cloudflare
-Workers Builds owns production deployment on pushes to main. Configure its
-root directory as `/`, build command as `npm run build` and deploy command as
-`npm run deploy`. The root Wrangler configuration also targets the Worker
-backend if the default Wrangler command is used. The deploy script applies
-D1 migrations. No sample customer data is returned by the cloud app.
+GitHub Actions runs tests and the asset build on pull requests to `main` and
+pushes to `main`. Cloudflare Workers Builds owns production deployment on
+pushes to `main`. Configure its root directory as `/`, build command as
+`npm run build` and deploy command as `npm run deploy`. The root Wrangler
+configuration also targets the Worker backend if the default Wrangler command
+is used. The deploy script applies D1 migrations. No sample customer data is
+returned by the cloud app.
+
+To submit local `main` changes for review, push that branch to the dedicated
+PR branch (do not push directly to `main`):
+
+```powershell
+git push origin main:automation/changes
+```
+
+GitHub Actions opens a pull request from `automation/changes` to `main`, or
+updates the existing open pull request. The `Test LIC policy Worker / test`
+check runs both test suites and the production asset build. In GitHub
+repository Settings, add a branch ruleset for `main` that requires a pull
+request and requires the `Test LIC policy Worker / test` status check. Also
+enable **Allow GitHub Actions to create and approve pull requests** under
+Settings → Actions → General so the PR-opening workflow can create the PR.
+After the PR is merged, the update to `main` triggers Cloudflare Workers Builds
+and production deployment. Ensure the Cloudflare build is configured to deploy
+only from `main`.
 
 For local development copy `.dev.vars.example` to `.dev.vars`, add the local secrets and register the two localhost redirect URIs above in Google Cloud. Run `npm run migrate:local` then `npm run dev`. Never commit `.dev.vars`.
 
