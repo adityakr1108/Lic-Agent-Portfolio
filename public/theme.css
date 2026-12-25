@@ -462,6 +462,8 @@ tbody tr:hover { background: #f2f9f7; }
 .advisor-plan-result > div:first-child strong, .advisor-plan-result > div:first-child small { display: block; }
 .advisor-plan-result > div:first-child small { color: var(--muted); margin-top: 3px; }
 .advisor-plan-result p { margin: 0; }
+.offline-notice { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 16px; padding: 12px 15px; border: 1px solid #e6c36a; border-radius: 12px; background: #fff8df; color: #594616; font-size: 13px; }
+.offline-notice strong { color: #49390e; }
 .advisor-premium-note { color: var(--muted); }
 .advisor-source-links { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 @media (max-width: 980px) { .advisor-layout { grid-template-columns: minmax(0, 1fr); } }

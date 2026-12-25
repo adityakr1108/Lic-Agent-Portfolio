@@ -71,7 +71,10 @@ Listed plan rows are cached in Upstash Redis for up to one hour to reduce D1
 reads. Authenticated client and payment GET responses are cached for 30 seconds
 with AES-GCM encryption and per-agent cache keys. Writes are not cached, and
 Redis failures fall back to D1. Advisor criteria and generated responses are
-not cached.
+not cached. The browser also keeps successful client/payment GET responses in
+local storage for up to seven days to support offline viewing. These copies are
+scoped by workspace account and are cleared when the agent signs out. Offline
+mode is read-only; changes require a connection.
 
 ## Fund NAV scheduler
 

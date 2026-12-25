@@ -38,6 +38,8 @@ function person(name) {
   return `<div class="person"><span class="initials color-${hash}">${esc(initials(name))}</span><strong>${esc(name)}</strong></div>`;
 }
 let state = { rows: [], mode: 'demo' };
+let offlineData = false;
+const offlinePrefix = 'policymitra-offline-v1:';
 let page = 'overview';
 let period = 'month';
 let search = '';
@@ -85,12 +87,39 @@ function toast(message) {
   toastTimer = setTimeout(() => { el.hidden = true; }, 4200);
 }
 async function api(url, body) {
-  const response = await fetch(url, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LICPortfolio' }, body: JSON.stringify(body)
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request failed.');
-  return data;
+  const cacheable = body === undefined && (url === '/api/state' || /^\/api\/portfolio\/(?:summary|activity|clients(?:\/[a-f0-9-]{36}(?:\/activity)?)?)(?:\?|$)/i.test(url));
+  const accountKey = (state.account || safeStorageGet(offlinePrefix + 'account') || 'workspace').toLowerCase();
+  const cacheKey = url === '/api/state' ? offlinePrefix + 'state' : offlinePrefix + accountKey + ':' + url;
+  try {
+    const response = await fetch(url, body === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LICPortfolio' }, body: JSON.stringify(body)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Request failed.');
+    if (cacheable) {
+      try {
+        if (url === '/api/state' && data.account) localStorage.setItem(offlinePrefix + 'account', data.account.toLowerCase());
+        localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data }));
+      } catch { /* The online workspace still works if browser storage is full or disabled. */ }
+    }
+    offlineData = false;
+    return data;
+  } catch (error) {
+    if (cacheable) {
+      const saved = safeStorageGet(cacheKey);
+      if (saved) {
+        try {
+          const cached = JSON.parse(saved);
+          if (Date.now() - cached.savedAt < 7 * 86400000) { offlineData = true; return cached.data; }
+        } catch { /* Ignore an invalid local copy and report the network error. */ }
+      }
+    }
+    throw error;
+  }
+}
+function safeStorageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function clearOfflineCopies() {
+  try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key?.startsWith(offlinePrefix)) localStorage.removeItem(key); } } catch { /* Storage may be disabled. */ }
 }
 function navigate(next, keepSearch = false) {
   if (next !== 'fundnav') { clearTimeout(navTimer); navLoadId++; }
@@ -940,6 +969,7 @@ function render() {
   document.querySelector('.profile-button .avatar').textContent = badge;
   document.querySelector('.top-avatar').textContent = badge;
   main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, compare: comparePage, advisor: advisorPage, calculator: () => calculatorPage(catalog.records), fundnav: fundNavPage, search: searchPage })[page]();
+  if (offlineData && state.cloud && state.signedIn) main.insertAdjacentHTML('afterbegin', '<div class="offline-notice" role="status"><strong>Offline copy</strong><span>Showing saved client and payment data from this device. Changes require a connection.</span></div>');
   maybeShowWelcomeGuide();
   if (searchFocus) {
     const input = document.getElementById(searchFocus.id);
@@ -1088,7 +1118,7 @@ document.addEventListener('click', async e => {
     authMode = action === 'show-signin' ? 'signin' : 'signup'; render();
   }
   if (action === 'logout') {
-    try { await api('/api/auth/logout', {}); location.href = '/'; } catch (err) { toast(err.message); }
+    try { await api('/api/auth/logout', {}); clearOfflineCopies(); location.href = '/'; } catch (err) { toast(err.message); }
   }
   if (action === 'gmail-action') await gmailAction();
   if (action === 'cloud-sync') await cloudSync();
