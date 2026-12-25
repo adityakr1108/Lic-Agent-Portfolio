@@ -11,6 +11,7 @@ const plans = [
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = value => '₹' + Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 let selectedCode = '';
+let inputValues = { age: '', sumAssured: '', term: '', calculatorPeriod: '' };
 
 export function selectCalculatorScheme(scheme) {
   const code = String(scheme?.planNo || '').replace(/\D/g, '');
@@ -54,14 +55,14 @@ function renderCalculator(root, result = '', error = '', busy = false) {
   const body = plan ? '<section class="panel premium-calc-form-panel"><button class="secondary premium-calc-back" type="button" data-calc-back>← All plan calculators</button>'
     + '<div class="premium-calc-selected"><span class="category-tag">Plan ' + plan.code + '</span><h2>' + plan.name + '</h2><p>Enter the customer’s details to request an estimate.</p></div>'
     + '<form id="premium-calc-form"><div class="premium-calc-fields">'
-    + '<label>Entry age (years)<input name="age" type="number" min="0" max="100" step="1" required></label>'
-    + '<label>Basic sum assured (₹)<input name="sumAssured" type="number" min="' + plan.minSum + '" max="1000000000" step="1" required></label>'
+    + '<label>Entry age (years)<input name="age" type="number" min="0" max="100" step="1" value="' + esc(inputValues.age) + '" required></label>'
+    + '<label>Basic sum assured (₹)<input name="sumAssured" type="number" min="' + plan.minSum + '" max="1000000000" step="1" value="' + esc(inputValues.sumAssured) + '" required></label>'
     + (plan.code === '745' || plan.code === '883'
       ? '<label>' + (plan.code === '745' ? 'Premium-paying term (years)' : 'Guaranteed-addition period (years)') + '<select name="calculatorPeriod" required><option value="">Select period</option>'
-        + (plan.code === '745' ? [15,20,25,30] : [7,8,9,10,11,12,13,14,15,16,17]).map(value => '<option value="' + value + '">' + value + ' years</option>').join('') + '</select></label>'
-      : '<label>Policy term (years)<input name="term" type="number" min="1" max="100" step="1" required></label>')
+        + (plan.code === '745' ? [15,20,25,30] : [7,8,9,10,11,12,13,14,15,16,17]).map(value => '<option value="' + value + '"' + (String(value) === inputValues.calculatorPeriod ? ' selected' : '') + '>' + value + ' years</option>').join('') + '</select></label>'
+      : '<label>Policy term (years)<input name="term" type="number" min="1" max="100" step="1" value="' + esc(inputValues.term) + '" required></label>')
     + '</div><button class="primary" type="submit" ' + (busy ? 'disabled' : '') + '>' + (busy ? 'Calculating…' : 'Calculate premium') + '</button>'
-    + (error ? '<p class="advisor-error" role="alert">' + esc(error) + '</p>' : '') + '</form></section>'
+    + (error ? '<p class="advisor-error" role="alert">' + esc(error) + ' <a href="https://www.licpremiumcalculator.in/' + plan.slug + '" target="_blank" rel="noopener noreferrer">Open this calculator directly</a></p>' : '') + '</form></section>'
     + '<div class="premium-calc-result-slot" aria-live="polite">' + (result || '<section class="panel premium-calc-placeholder"><span class="advisor-result-mark">₹</span><h2>Your estimate will appear here</h2><p>Payment modes and calculator-reported benefits appear after a successful calculation.</p></section>') + '</div>'
     : '<section class="premium-calc-intro"><span class="category-tag">Eight available calculators</span><h2>Choose a LIC plan</h2><p>Select one of the plans supported by the independent calculator. Each option opens a form with inputs for that plan.</p></section>'
       + '<div class="premium-calc-plan-grid">' + plans.map(planItem => '<button type="button" class="premium-calc-plan-card" data-calc-open="' + planItem.code + '"><span class="premium-calc-icon">' + (planItem.code === '883' ? '₹' : '✦') + '</span><strong>' + planItem.name + '</strong><span>Plan ' + planItem.code + (planItem.code === '883' ? ' · Single payment' : '') + '</span><small>Enter details and calculate</small></button>').join('') + '</div>';
@@ -81,16 +82,16 @@ export function bindCalculator(root, api) {
   paint();
   mount.addEventListener('click', event => {
     const open = event.target.closest('[data-calc-open]');
-    if (open) { selectedCode = open.dataset.calcOpen; result = ''; error = ''; paint(); return; }
-    if (event.target.closest('[data-calc-back]')) { selectedCode = ''; result = ''; error = ''; paint(); }
+    if (open) { selectedCode = open.dataset.calcOpen; inputValues = { age: '', sumAssured: '', term: '', calculatorPeriod: '' }; result = ''; error = ''; paint(); return; }
+    if (event.target.closest('[data-calc-back]')) { selectedCode = ''; inputValues = { age: '', sumAssured: '', term: '', calculatorPeriod: '' }; result = ''; error = ''; paint(); }
   });
   mount.addEventListener('submit', async event => {
     if (event.target.id !== 'premium-calc-form') return;
     event.preventDefault();
     const form = event.target;
     if (!form.reportValidity()) return;
-    const body = Object.fromEntries(new FormData(form));
-    body.planCode = selectedCode;
+    inputValues = Object.fromEntries(new FormData(form));
+    const body = { ...inputValues, planCode: selectedCode };
     for (const key of ['age', 'sumAssured', 'term', 'calculatorPeriod'])
       body[key] = body[key] === undefined || body[key] === '' ? null : Number(body[key]);
     busy = true; result = ''; error = ''; paint();

@@ -139,59 +139,96 @@ async function calculatePlanEstimate(needs, planNo) {
     || (code === '883' && (!Number.isInteger(needs.calculatorPeriod) || needs.calculatorPeriod < 7 || needs.calculatorPeriod > 17))) return null;
   const pageUrl = 'https://www.licpremiumcalculator.in/' + slug;
   const endpoint = 'https://www.licpremiumcalculator.in/ajax/' + slug;
-  try {
-    const page = await fetch(pageUrl, { signal: AbortSignal.timeout(7000), headers: { Accept: 'text/html' } });
-    if (!page.ok) return null;
-    const html = await page.text();
-    const tokenMatch = html.match(/<meta[^>]+name=["']csrf-token["'][^>]+content=["']([^"']+)["']/i)
-      || html.match(/<input[^>]+name=["']_token["'][^>]+value=["']([^"']+)["']/i);
-    const csrfToken = tokenMatch?.[1];
-    const cookieHeader = typeof page.headers.getSetCookie === 'function'
-      ? page.headers.getSetCookie().join(', ') : (page.headers.get('set-cookie') || '');
-    const cookieNames = ['XSRF-TOKEN', 'lic-premium-calculator-session'];
-    const cookies = cookieNames.map(name => {
-      const match = cookieHeader.match(new RegExp('(?:^|[,;]\\s*)' + name + '=([^;,\\s]+)'));
-      return match ? name + '=' + match[1] : null;
-    }).filter(Boolean).join('; ');
-    if (!csrfToken || !cookies) return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const page = await fetch(pageUrl, { signal: AbortSignal.timeout(7000), headers: { Accept: 'text/html', 'Cache-Control': 'no-cache' } });
+      if (page.status === 429 || page.status >= 500) {
+        if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
+        console.warn('Premium calculator page returned HTTP ' + page.status + ' for plan ' + code);
+        return null;
+      }
+      if (!page.ok) { console.warn('Premium calculator page returned HTTP ' + page.status + ' for plan ' + code); return null; }
+      const html = await page.text();
+      const attr = (tag, name) => tag.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*[\"']([^\"']*)[\"']", 'i'))?.[1];
+      const tags = html.match(/<(?:meta|input)\b[^>]*>/gi) || [];
+      const csrfToken = tags.map(tag => {
+        const type = tag.match(/^<(meta|input)/i)?.[1]?.toLowerCase();
+        if (type === 'meta' && attr(tag, 'name')?.toLowerCase() === 'csrf-token') return attr(tag, 'content');
+        if (type === 'input' && attr(tag, 'name') === '_token') return attr(tag, 'value');
+        return null;
+      }).find(Boolean);
+      let setCookies = typeof page.headers.getSetCookie === 'function' ? page.headers.getSetCookie() : [];
+      if (!setCookies?.length) setCookies = [page.headers.get('set-cookie') || ''];
+      const cookieHeader = setCookies.join(', ');
+      const cookies = ['XSRF-TOKEN', 'lic-premium-calculator-session'].map(name => {
+        const match = cookieHeader.match(new RegExp('(?:^|[,;]\\s*)' + name + '=([^;,\\s]+)', 'i'));
+        return match ? name + '=' + match[1] : null;
+      }).filter(Boolean).join('; ');
+      if (!csrfToken || !cookies) {
+        if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
+        console.warn('Premium calculator session tokens were not found for plan ' + code);
+        return null;
+      }
 
-    const formFields = { _token: csrfToken, age: String(needs.age), sa: String(needs.sumAssured) };
-    if (['714', '715', '720', '721', '733', '736'].includes(code) && Number.isInteger(needs.term)) formFields.term = String(needs.term);
-    if (code === '745') formFields.ppt = String(needs.calculatorPeriod);
-    if (code === '883') formFields.ga_period = String(needs.calculatorPeriod);
-    if (code === '714') Object.assign(formFields, { adbd: '0', fage: '' });
-    const form = new URLSearchParams(formFields);
-    const response = await fetch(endpoint, {
-      method: 'POST', signal: AbortSignal.timeout(10000),
-      headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        Cookie: cookies, Origin: 'https://www.licpremiumcalculator.in', Referer: pageUrl,
-        'X-CSRF-TOKEN': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
-      body: form.toString()
-    });
-    if (!response.ok) return null;
-    const result = await response.json();
-    const data = result?.success === true && String(result?.data?.planCode) === code ? result.data : null;
-    if (!data) return null;
-    const amountKeys = ['yearlyPremium', 'halfYearlyPremium', 'quarterlyPremium', 'monthlyPremium', 'singlePremium', 'totalPaidPremium'];
-    const hasAmount = amountKeys.some(key => data[key] != null && Number.isFinite(Number(data[key])) && Number(data[key]) >= 0);
-    if (!hasAmount || (data.age != null && Number(data.age) !== needs.age)
-      || (data.term != null && ['714', '715', '720', '721', '733', '736'].includes(code) && Number.isInteger(needs.term) && Number(data.term) !== needs.term)
-      || (data.sumAssured != null && Number(data.sumAssured) !== needs.sumAssured)) return null;
-    const amountOrNull = key => data[key] != null && Number.isFinite(Number(data[key])) && Number(data[key]) >= 0 ? Number(data[key]) : null;
-    return { provider: 'LICPremiumCalculator.in', planCode: code, age: Number(data.age ?? needs.age), term: data.term != null && Number.isFinite(Number(data.term)) ? Number(data.term) : needs.term,
-      payTerm: data.ppt != null && Number.isFinite(Number(data.ppt)) ? Number(data.ppt) : (code === '745' ? needs.calculatorPeriod : null),
-      calculatorPeriod: code === '883' ? needs.calculatorPeriod : null, sumAssured: data.sumAssured != null ? Number(data.sumAssured) : needs.sumAssured,
-      yearlyPremium: amountOrNull('yearlyPremium'), halfYearlyPremium: amountOrNull('halfYearlyPremium'),
-      quarterlyPremium: amountOrNull('quarterlyPremium'), monthlyPremium: amountOrNull('monthlyPremium'), singlePremium: amountOrNull('singlePremium'),
-      totalPaidPremium: amountOrNull('totalPaidPremium'), deathSumAssured: amountOrNull('deathSumAssured'),
-      maturityAmount: amountOrNull('maturityAmount'), bonusAmount: amountOrNull('bonusAmount'), fabAmount: amountOrNull('fabAmount'),
-      guaranteedAddition: amountOrNull('guaranteedAddition'), yearlyIncome: amountOrNull('yearlyIncome'), gstIncluded: data.gstIncluded === true,
-      ridersIncluded: { pwb: data.isPwbOpted === true, addb: data.isAddbOpted === true, term: data.isTermRiderOpted === true },
-      notices: Array.isArray(data.notices) ? data.notices.map(value => clip(value, 240)).slice(0, 5) : [],
-      calculatedAt: clip(data.calculatedAt, 40), source: pageUrl };
-  } catch {
-    return null;
+      const formFields = { _token: csrfToken, age: String(needs.age), sa: String(needs.sumAssured) };
+      if (['714', '715', '720', '721', '733', '736'].includes(code) && Number.isInteger(needs.term)) formFields.term = String(needs.term);
+      if (code === '745' || code === '883') {
+        const expected = code === '745' ? [15, 20, 25, 30] : [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+        const periodSelect = [...html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)].find(([, opening, contents]) => {
+          const options = [...contents.matchAll(/<option\b[^>]*value=["']([^"']+)["'][^>]*>/gi)]
+            .map(([, value]) => Number(value)).filter(Number.isInteger).sort((a, b) => a - b);
+          return options.length === expected.length && options.every((value, index) => value === expected[index]) && attr('<select ' + opening + '>', 'name');
+        });
+        const periodField = periodSelect && attr('<select ' + periodSelect[1] + '>', 'name');
+        if (!periodField || !/^[a-z][a-z0-9_]*$/i.test(periodField)) {
+          console.warn('Premium calculator period input was not found for plan ' + code);
+          return null;
+        }
+        formFields[periodField] = String(needs.calculatorPeriod);
+      }
+      if (code === '714') Object.assign(formFields, { adbd: '0', fage: '' });
+      const response = await fetch(endpoint, {
+        method: 'POST', signal: AbortSignal.timeout(10000),
+        headers: { Accept: 'application/json, text/javascript, */*; q=0.01', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          Cookie: cookies, Origin: 'https://www.licpremiumcalculator.in', Referer: pageUrl,
+          'X-CSRF-TOKEN': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
+        body: new URLSearchParams(formFields).toString()
+      });
+      if (response.status === 419 || response.status === 429 || response.status >= 500) {
+        if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
+        console.warn('Premium calculator API returned HTTP ' + response.status + ' for plan ' + code);
+        return null;
+      }
+      if (!response.ok) { console.warn('Premium calculator API returned HTTP ' + response.status + ' for plan ' + code); return null; }
+      const result = await response.json();
+      const data = result?.success === true && String(result?.data?.planCode) === code ? result.data : null;
+      if (!data) { console.warn('Premium calculator returned an unexpected response for plan ' + code); return null; }
+      const amountKeys = ['yearlyPremium', 'halfYearlyPremium', 'quarterlyPremium', 'monthlyPremium', 'singlePremium', 'totalPaidPremium'];
+      const hasAmount = amountKeys.some(key => data[key] != null && Number.isFinite(Number(data[key])) && Number(data[key]) >= 0);
+      if (!hasAmount || (data.age != null && Number(data.age) !== needs.age)
+        || (data.term != null && ['714', '715', '720', '721', '733', '736'].includes(code) && Number.isInteger(needs.term) && Number(data.term) !== needs.term)
+        || (data.sumAssured != null && Number(data.sumAssured) !== needs.sumAssured)) {
+        console.warn('Premium calculator response did not match inputs for plan ' + code);
+        return null;
+      }
+      const amountOrNull = key => data[key] != null && Number.isFinite(Number(data[key])) && Number(data[key]) >= 0 ? Number(data[key]) : null;
+      return { provider: 'LICPremiumCalculator.in', planCode: code, age: Number(data.age ?? needs.age), term: data.term != null && Number.isFinite(Number(data.term)) ? Number(data.term) : needs.term,
+        payTerm: data.ppt != null && Number.isFinite(Number(data.ppt)) ? Number(data.ppt) : (code === '745' ? needs.calculatorPeriod : null),
+        calculatorPeriod: code === '883' ? needs.calculatorPeriod : null, sumAssured: data.sumAssured != null ? Number(data.sumAssured) : needs.sumAssured,
+        yearlyPremium: amountOrNull('yearlyPremium'), halfYearlyPremium: amountOrNull('halfYearlyPremium'),
+        quarterlyPremium: amountOrNull('quarterlyPremium'), monthlyPremium: amountOrNull('monthlyPremium'), singlePremium: amountOrNull('singlePremium'),
+        totalPaidPremium: amountOrNull('totalPaidPremium'), deathSumAssured: amountOrNull('deathSumAssured'),
+        maturityAmount: amountOrNull('maturityAmount'), bonusAmount: amountOrNull('bonusAmount'), fabAmount: amountOrNull('fabAmount'),
+        guaranteedAddition: amountOrNull('guaranteedAddition'), yearlyIncome: amountOrNull('yearlyIncome'), gstIncluded: data.gstIncluded === true,
+        ridersIncluded: { pwb: data.isPwbOpted === true, addb: data.isAddbOpted === true, term: data.isTermRiderOpted === true },
+        notices: Array.isArray(data.notices) ? data.notices.map(value => clip(value, 240)).slice(0, 5) : [],
+        calculatedAt: clip(data.calculatedAt, 40), source: pageUrl };
+    } catch {
+      if (attempt === 1) { console.warn('Premium calculator request failed for plan ' + code); return null; }
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
   }
+  return null;
 }
 
 export async function premiumCalculatorRoute(request, env) {
