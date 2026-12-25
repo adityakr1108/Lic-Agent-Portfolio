@@ -386,6 +386,11 @@ function activityTable(rows) {
         const premiumValue = f.paidAmount ?? f.premiumAmount;
         const commissionValue = f.estimatedCommission != null && f.estimatedCommission !== '' ? f.estimatedCommission : f.commissionAmount;
         const adjustment = [premiumValue, commissionValue].some(v => v != null && v !== '' && Number(String(v).replace(/,/g, '')) < 0);
+        const commissionVariants = Array.isArray(f.commissionVariants) ? f.commissionVariants : [];
+        const commissionLabel = commissionVariants.length > 1 ? 'Reported commission differs'
+          : Number(String(commissionValue ?? '').replace(/,/g, '')) < 0 ? 'Commission adjustment' : 'Commission';
+        const commissionText = commissionVariants.length > 1 ? 'Review: ' + commissionVariants.map(amount).join(' / ')
+          : (f.estimatedCommission != null && f.estimatedCommission !== '' ? 'Est. ' : '') + amount(commissionValue);
         return '<article class="activity-card">'
           + '<div class="activity-card-head"><div class="activity-client"><span class="activity-client-label">CLIENT</span><h3>' + value(f.clientName || f.description) + '</h3></div>'
           + '<div class="activity-card-badges">' + (adjustment ? '<span class="activity-adjustment">Adjustment / reversal</span>' : '') + '<span class="activity-type">' + value(r.type) + '</span></div></div>'
@@ -393,7 +398,7 @@ function activityTable(rows) {
           + '<div class="activity-fact"><span>Plan / term</span><strong>' + value(f.planTerm) + '</strong></div>'
           + '<div class="activity-fact activity-due"><span>Due date / month</span><strong>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</strong></div></div>'
           + '<div class="activity-card-amounts"><div><span>' + (Number(String(premiumValue ?? '').replace(/,/g, '')) < 0 ? 'Premium adjustment' : 'Premium') + '</span><strong>' + amount(premiumValue) + '</strong></div>'
-          + '<div><span>' + (Number(String(commissionValue ?? '').replace(/,/g, '')) < 0 ? 'Commission adjustment' : 'Commission') + '</span><strong>' + (f.estimatedCommission != null && f.estimatedCommission !== '' ? 'Est. ' : '') + amount(commissionValue) + '</strong></div></div>'
+          + '<div><span>' + commissionLabel + '</span><strong>' + commissionText + '</strong></div></div>'
           + '<div class="activity-card-foot"><button class="text-button" data-entry="' + esc(r.id) + '" aria-label="View details for ' + value(f.clientName || f.description) + '">View details ' + icon('arrow') + '</button></div>'
           + '</article>';
       }).join('')

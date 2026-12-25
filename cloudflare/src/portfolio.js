@@ -411,15 +411,35 @@ export async function portfolioRoute(request, env, agent) {
     }));
     const stableValue = value => Array.isArray(value) ? value.map(stableValue)
       : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stableValue(value[key])])) : value;
-    const seenReportRows = new Set();
-    const entries = decoded.filter(Boolean).map(item => item.entry).filter(entry => {
-      // A single PDF can yield the same row through overlapping text/table extraction paths.
-      // Keep the same policy's genuine activity in separate report emails.
-      const fingerprint = entry.messageId + ':' + entry.type + ':' + JSON.stringify(stableValue(entry.fields));
-      if (seenReportRows.has(fingerprint)) return false;
-      seenReportRows.add(fingerprint);
-      return true;
-    });
+    const normalizedAmount = value => {
+      const raw = String(value ?? '').trim();
+      if (!raw) return '';
+      const number = Number(raw.replace(/[^\d.-]/g, ''));
+      return Number.isFinite(number) ? String(number) : raw.toLowerCase();
+    };
+    const logicalActivityKey = entry => {
+      const f = entry.fields || {};
+      const policy = String(f.policyNumber || '').trim().toUpperCase();
+      if (entry.type === 'Premium due list') {
+        const period = String(f.dueDate || f.dueMonth || f.reportDueDate || '').trim().toLowerCase();
+        if (policy && period) return JSON.stringify(['premium-due', policy, String(f.planTerm || '').trim().toLowerCase(),
+          String(f.frequency || '').trim().toLowerCase(), period, normalizedAmount(f.premiumAmount),
+          String(f.dueCount || '').trim(), normalizedAmount(f.totalPremium)]);
+      }
+      // Other report types may legitimately repeat a policy across reporting periods.
+      return entry.messageId + ':' + entry.type + ':' + JSON.stringify(stableValue(f));
+    };
+    const groupedEntries = new Map();
+    for (const item of decoded.filter(Boolean)) {
+      const entry = item.entry, key = logicalActivityKey(entry), existing = groupedEntries.get(key);
+      if (!existing) { groupedEntries.set(key, entry); continue; }
+      const commissionOf = value => value?.estimatedCommission ?? value?.commissionAmount;
+      const commissionValues = [...new Set([...(existing.fields.commissionVariants || []), commissionOf(existing.fields), commissionOf(entry.fields)]
+        .filter(value => value != null && value !== '').map(normalizedAmount))];
+      if (commissionValues.length > 1) existing.fields = { ...existing.fields, commissionVariants: commissionValues };
+      existing.duplicateReportCount = (existing.duplicateReportCount || 1) + 1;
+    }
+    const entries = [...groupedEntries.values()];
     const textValue = value => String(value ?? '').trim();
     const amountValue = value => {
       const raw = textValue(value);
