@@ -189,8 +189,12 @@ test('payments deduplicate identical commission rows across emails but keep sepa
     const insertEntry = db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)');
     for (const [id, msg, receivedAt, rowFields] of [
       ['duplicate-a', 'bill-a', 10, fields],
-      ['duplicate-b', 'bill-b', 20, { ...fields, paidAmount: '₹1,635.00', commissionAmount: '₹81.75' }],
+      // One copy is missing its adjustment date; matching bill date and amounts
+      // should still identify it as the same transaction.
+      ['duplicate-b', 'bill-b', 20, { ...fields, adjustmentDate: '', paidAmount: '₹1,635.00', commissionAmount: '₹81.75' }],
       ['next-period', 'bill-c', 30, { ...fields, reportDueDate: '28/08/2025', adjustmentDate: '10/08/2025' }],
+      // A distinct branch is not a duplicate even if all other fields match.
+      ['other-branch', 'bill-d', 40, { ...fields, branchCode: '999' }],
     ]) {
       insertReport.run(agent, msg, 'Commission bill', receivedAt, 'unused', 'test');
       const data = { outcome: 'imported', fields: rowFields };
@@ -198,11 +202,12 @@ test('payments deduplicate identical commission rows across emails but keep sepa
     }
     const response = await portfolioRoute(new Request('https://app.example/api/portfolio/activity?sort=plan-asc'), env, agent);
     const result = await response.json();
-    assert.equal(result.entries.length, 2);
-    const repeated = result.entries.find(entry => entry.fields.reportDueDate === '28/11/2025');
+    assert.equal(result.entries.length, 3);
+    const repeated = result.entries.find(entry => entry.fields.reportDueDate === '28/11/2025' && entry.fields.branchCode === '521');
     assert.equal(repeated.duplicateReportCount, 2);
     assert.equal(repeated.messageId, 'bill-b');
     assert.equal(result.entries.find(entry => entry.fields.reportDueDate === '28/08/2025').duplicateReportCount, undefined);
+    assert.equal(result.entries.find(entry => entry.fields.branchCode === '999').duplicateReportCount, undefined);
   } finally { db.db.close(); }
 });
 
