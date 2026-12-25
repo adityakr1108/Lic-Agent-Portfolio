@@ -42,6 +42,8 @@ test('policy selection opens the simplified calculator with the exact catalog ve
   assert.match(html, /Example plan/);
   assert.match(html, /role="combobox"/);
   assert.match(html, /Payment frequency/);
+  assert.match(html, /<button type="submit"[^>]*id="calc-submit">Calculate premium<\/button>/);
+  assert.match(html, /id="calc-status"[^>]*role="status"/);
   assert.equal(selectCalculatorScheme(null), false);
 });
 

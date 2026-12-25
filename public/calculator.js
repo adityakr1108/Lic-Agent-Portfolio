@@ -138,8 +138,10 @@ export function calculatorPage(records) {
     + field('base','Base premium per instalment (₹)','number','min="0.01" step="0.01"')
     + field('rider','Rider premium per instalment (₹)','number','min="0" step="0.01"')
     + field('tax','Tax per instalment (₹)','number','min="0" step="0.01"')
-    + '</div></details><button type="button" class="secondary" id="calc-reset">Reset calculator</button></form></section>'
-    + '<section class="panel calc-panel calc-result" aria-live="polite"><h2>Premium breakdown</h2><div id="calc-output"></div></section></div>'
+    + '</div></details><div class="calc-actions"><button type="submit" class="primary" id="calc-submit">Calculate premium</button>'
+    + '<button type="button" class="secondary" id="calc-reset">Reset calculator</button></div>'
+    + '<p id="calc-status" class="calc-note" role="status"></p></form></section>'
+    + '<section class="panel calc-panel calc-result" aria-live="polite"><h2>Premium breakdown</h2><div id="calc-output" tabindex="-1"></div></section></div>'
     + '<p class="calc-disclaimer">Illustrative figures are subject to LIC confirmation. Taxes and riders are included only when entered.</p>';
 }
 function simpleResult() {
@@ -240,6 +242,7 @@ export function bindCalculator(root) {
     updateRules(true); update();
   }
   input.addEventListener('input', () => {
+    form.querySelector('#calc-status').textContent = '';
     values.plan = ''; values.base = ''; values.rider = ''; values.tax = ''; values.pay = '';
     for (const k of ['base','rider','tax','pay']) form.elements.namedItem(k).value = '';
     show(); updateRules(); update();
@@ -266,6 +269,7 @@ export function bindCalculator(root) {
   const onField = e => {
     const name = e.target.name;
     if (!name || !(name in values) || values[name] === e.target.value) return;
+    form.querySelector('#calc-status').textContent = '';
     if (['age','sum','term','frequency','pay'].includes(name)) {
       for (const k of ['base','rider','tax']) { values[k] = ''; form.elements.namedItem(k).value = ''; }
     }
@@ -275,7 +279,24 @@ export function bindCalculator(root) {
   };
   form.addEventListener('input', onField);
   form.addEventListener('change', onField);
-  form.addEventListener('submit', e => e.preventDefault());
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const status = form.querySelector('#calc-status');
+    if (!values.plan) {
+      show();
+      if (matches.length === 1) choose(0);
+      else {
+        status.textContent = 'Select a matching plan from the search results first.';
+        input.focus(); return;
+      }
+    }
+    update();
+    const output = root.querySelector('#calc-output');
+    const calculated = Boolean(output.querySelector('.calc-total'));
+    status.textContent = calculated ? 'Premium breakdown calculated.' : 'No matching published rate is available. Check the breakdown for details.';
+    if (!calculated && output.textContent.includes('verified quote')) form.querySelector('#quote-details').open = true;
+    if (window.matchMedia('(max-width: 1100px)').matches) output.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   root.querySelector('#calc-reset').addEventListener('click', () => {
     values = initial(); values.plan = ''; root.innerHTML = calculatorPage(); bindCalculator(root);
   });
