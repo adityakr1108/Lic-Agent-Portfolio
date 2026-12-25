@@ -409,7 +409,17 @@ export async function portfolioRoute(request, env, agent) {
           String(v ?? '').toLowerCase().includes(query))) return null;
       return { entry: { ...data, id: e.id, messageId: e.message_id, receivedAt: e.received_at, type: e.report_type, fields } };
     }));
-    const entries = decoded.filter(Boolean).map(item => item.entry);
+    const stableValue = value => Array.isArray(value) ? value.map(stableValue)
+      : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stableValue(value[key])])) : value;
+    const seenReportRows = new Set();
+    const entries = decoded.filter(Boolean).map(item => item.entry).filter(entry => {
+      // A single PDF can yield the same row through overlapping text/table extraction paths.
+      // Keep the same policy's genuine activity in separate report emails.
+      const fingerprint = entry.messageId + ':' + entry.type + ':' + JSON.stringify(stableValue(entry.fields));
+      if (seenReportRows.has(fingerprint)) return false;
+      seenReportRows.add(fingerprint);
+      return true;
+    });
     const textValue = value => String(value ?? '').trim();
     const amountValue = value => {
       const raw = textValue(value);
