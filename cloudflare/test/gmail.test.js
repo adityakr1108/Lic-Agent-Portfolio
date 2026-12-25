@@ -176,6 +176,36 @@ test('portfolio excludes new and legacy accounting summary rows', async () => {
   } finally { db.db.close(); }
 });
 
+test('payments deduplicate identical commission rows across emails but keep separate periods', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    const insertReport = db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)');
+    const fields = { recordType: 'commission-detail', clientName: 'Sample Person', policyNumber: '123456789',
+      planTerm: '715-25', reportDueDate: '28/11/2025', adjustmentDate: '10/11/2025', branchCode: '521',
+      paidAmount: '1635.00', commissionAmount: '81.75' };
+    const insertEntry = db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)');
+    for (const [id, msg, receivedAt, rowFields] of [
+      ['duplicate-a', 'bill-a', 10, fields],
+      ['duplicate-b', 'bill-b', 20, { ...fields, paidAmount: '₹1,635.00', commissionAmount: '₹81.75' }],
+      ['next-period', 'bill-c', 30, { ...fields, reportDueDate: '28/08/2025', adjustmentDate: '10/08/2025' }],
+    ]) {
+      insertReport.run(agent, msg, 'Commission bill', receivedAt, 'unused', 'test');
+      const data = { outcome: 'imported', fields: rowFields };
+      insertEntry.run(agent, id, msg, receivedAt, await seal(env, JSON.stringify(data), 'entry:' + agent + ':' + id));
+    }
+    const response = await portfolioRoute(new Request('https://app.example/api/portfolio/activity?sort=plan-asc'), env, agent);
+    const result = await response.json();
+    assert.equal(result.entries.length, 2);
+    const repeated = result.entries.find(entry => entry.fields.reportDueDate === '28/11/2025');
+    assert.equal(repeated.duplicateReportCount, 2);
+    assert.equal(repeated.messageId, 'bill-b');
+    assert.equal(result.entries.find(entry => entry.fields.reportDueDate === '28/08/2025').duplicateReportCount, undefined);
+  } finally { db.db.close(); }
+});
+
 test('client history links old and new policy rows without exposing agent accounting or other names', async () => {
   const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
   const agent = 'one@example.com', msg = 'new1';
