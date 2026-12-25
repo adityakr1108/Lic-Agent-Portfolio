@@ -1,5 +1,5 @@
 import { recognizeImage } from './scanner.js';
-import { calculatorPage, bindCalculator, selectCalculatorScheme } from './calculator.js';
+import { calculatorPage, bindCalculator, selectCalculatorScheme } from './premium-calculator.js';
 
 const paths = {
   calculator: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h1m3 0h1m3 0h.1M8 15h1m3 0h1m3 0h.1M8 18h1m3 0h1m3 0h.1"/>',
@@ -1074,7 +1074,7 @@ function render() {
     const input = document.getElementById(searchFocus.id);
     if (input) { input.focus(); if (searchFocus.start != null) input.setSelectionRange(searchFocus.start, searchFocus.end); }
   }
-  if (page === 'calculator') bindCalculator(main);
+  if (page === 'calculator') bindCalculator(main, api);
   main.querySelectorAll('table').forEach(table => {
     const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
     table.querySelectorAll('tbody tr').forEach(row => [...row.cells].forEach((cell, i) => { cell.dataset.label = labels[i] || ''; }));

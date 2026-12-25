@@ -194,6 +194,35 @@ async function calculatePlanEstimate(needs, planNo) {
   }
 }
 
+export async function premiumCalculatorRoute(request, env) {
+  const url = new URL(request.url);
+  if (request.method !== 'POST') return reply({ error: 'Method not allowed.' }, 405);
+  if (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio')
+    return reply({ error: 'Invalid origin.' }, 403);
+  if (!await appSession(request, env)) return reply({ error: 'Sign in to use the premium calculator.' }, 401);
+  let input;
+  try {
+    if (Number(request.headers.get('content-length') || 0) > 2048) throw new Error();
+    const raw = await request.text();
+    if (raw.length > 2048) throw new Error();
+    input = JSON.parse(raw);
+  } catch { return reply({ error: 'Invalid calculator request.' }, 400); }
+  const planCode = String(input.planCode || '').replace(/\D/g, '');
+  const age = Number(input.age), sumAssured = Number(input.sumAssured);
+  const term = input.term === '' || input.term == null ? null : Number(input.term);
+  const calculatorPeriod = input.calculatorPeriod === '' || input.calculatorPeriod == null ? null : Number(input.calculatorPeriod);
+  if (!externalCalculatorPlans[planCode] || !Number.isInteger(age) || age < 0 || age > 100
+    || !Number.isFinite(sumAssured) || sumAssured <= 0 || sumAssured > 1000000000
+    || (['714', '715', '720', '721', '733', '736'].includes(planCode) && (!Number.isInteger(term) || term < 1 || term > 100))
+    || (planCode === '745' && ![15, 20, 25, 30].includes(calculatorPeriod))
+    || (planCode === '883' && (!Number.isInteger(calculatorPeriod) || calculatorPeriod < 7 || calculatorPeriod > 17))) {
+    return reply({ error: 'Enter valid age, sum assured, and the required plan term or period.' }, 400);
+  }
+  const estimate = await calculatePlanEstimate({ age, sumAssured, term, calculatorPeriod }, planCode);
+  if (!estimate) return reply({ error: 'The independent calculator did not return a matching estimate. Check the inputs or try again later.' }, 502);
+  return reply({ estimate });
+}
+
 const ADVISOR_CATALOG_CACHE_KEY = 'policymitra:advisor:listed-plans:v1';
 async function listedPlans(env) {
   const redisUrl = String(env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
