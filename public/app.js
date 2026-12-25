@@ -66,7 +66,7 @@ let navData = { rows: [], dates: [], more: false };
 let navQuery = '', navDate = '', navOffset = 0, navLoadId = 0, navHistoryId = 0, navTimer;
 let portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
 let portfolioLoadId = 0;
-let clientQuery = '', activityQuery = '', portfolioSearchTimer;
+let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'newest', portfolioSearchTimer;
 let portfolioLoadingPage = null;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -348,7 +348,7 @@ function payments() {
   if (state.cloud && state.connected) {
     return heading('Payments and commissions', 'Premium and commission activity across your portfolio.')
       + activityTable(portfolio.activity || [])
-      + '<div class="toolbar"><button class="secondary" data-action="activity-prev" ' + (portfolio.activityOffset ? '' : 'disabled') + '>Previous</button><button class="secondary" data-action="activity-next" ' + (portfolio.activityMore ? '' : 'disabled') + '>Next</button></div>'
+      + '<div class="toolbar"><span class="detail-copy">Page ' + ((portfolio.activityHistory || []).length + 1) + '</span><button class="secondary" data-action="activity-prev" ' + ((portfolio.activityHistory || []).length ? '' : 'disabled') + '>Previous</button><button class="secondary" data-action="activity-next" ' + (portfolio.activityMore ? '' : 'disabled') + '>Next</button></div>'
       + upcomingTable(portfolio.summary?.dueWithin30Days || []);
   }
   const statuses = [...new Set(state.rows.map(r => r.status))];
@@ -370,6 +370,7 @@ function activityTable(rows) {
     + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan')
     + '<div class="toolbar">' + [['all','All activity'],['commission','Commission bills'],['premium','Premium due lists']].map(([k,label]) =>
       '<button class="secondary" data-action="activity-kind" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + label + '</button>').join('') + '</div>'
+    + '<label class="portfolio-sort">Sort by <select id="activity-sort"><option value="newest" ' + (activitySort === 'newest' ? 'selected' : '') + '>Newest first</option><option value="oldest" ' + (activitySort === 'oldest' ? 'selected' : '') + '>Oldest first</option></select></label>'
     + (rows.length ? '<div class="activity-card-grid">'
       + rows.map(r => {
         const f = r.fields || {};
@@ -411,6 +412,7 @@ function customers() {
     return heading('Clients', 'Search and manage client portfolios and policies.', entryActions())
       + '<section class="panel"><div class="panel-head"><div><h2>Client portfolios</h2><p>' + (portfolio.total == null ? 'Imported client records' : esc(portfolio.total.toLocaleString()) + ' matching clients') + '</p></div></div>'
       + portfolioSearch('client-search', clientQuery, 'Search client name, ID or policy number')
+      + '<label class="portfolio-sort">Sort by <select id="client-sort"><option value="recent" ' + (clientSort === 'recent' ? 'selected' : '') + '>Recently updated</option><option value="oldest" ' + (clientSort === 'oldest' ? 'selected' : '') + '>Oldest updated</option></select></label>'
       + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="client-card-grid">'
         + portfolio.clients.map(c => {
           const policies = c.policies || [];
@@ -424,7 +426,7 @@ function customers() {
             + '<div class="client-card-foot"><button class="text-button" data-client="' + esc(c.id) + '" aria-label="Open portfolio for ' + esc(c.clientName) + '">Open portfolio ' + icon('arrow') + '</button></div></article>';
         }).join('')
       + '</div>' : '<div class="empty">' + (clientQuery ? 'No clients match your search.' : 'No client portfolios yet. Check Gmail sync in your profile.') + '</div>') + '</section>'
-      + '<div class="toolbar"><button class="secondary" data-action="clients-prev" ' + (portfolio.offset ? '' : 'disabled') + '>Previous</button>'
+      + '<div class="toolbar"><span class="detail-copy">Page ' + (Math.floor((portfolio.offset || 0) / 20) + 1) + '</span><button class="secondary" data-action="clients-prev" ' + (portfolio.offset ? '' : 'disabled') + '>Previous</button>'
       + '<button class="secondary" data-action="clients-next" ' + (portfolio.more ? '' : 'disabled') + '>Next</button></div>';
   }
   const term = search.trim().toLowerCase();
@@ -520,7 +522,7 @@ async function loadPortfolio(offset = 0) {
       const activityOffset = portfolio.activityOffset || 0;
       let scanOffset = activityOffset, result;
       do {
-        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&kind=' + encodeURIComponent(portfolio.activityKind || 'all') + '&q=' + encodeURIComponent(activityQuery.trim()));
+        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&kind=' + encodeURIComponent(portfolio.activityKind || 'all') + '&sort=' + activitySort + '&q=' + encodeURIComponent(activityQuery.trim()));
         if (id !== portfolioLoadId || page !== activePage) return;
         if (result.entries.length || !result.more || result.nextOffset <= scanOffset) break;
         scanOffset = result.nextOffset;
@@ -528,7 +530,7 @@ async function loadPortfolio(offset = 0) {
       Object.assign(update, { activity: result.entries, activityMore: result.more, activityNextOffset: result.nextOffset, activityOffset });
     }
     if (activePage === 'customers') {
-      const result = await api('/api/portfolio/clients?offset=' + offset + '&q=' + encodeURIComponent(clientQuery.trim()));
+      const result = await api('/api/portfolio/clients?offset=' + offset + '&sort=' + clientSort + '&q=' + encodeURIComponent(clientQuery.trim()));
       update = { clients: result.clients, more: result.more, total: result.total, offset };
     }
     if (activePage === 'profile') {
@@ -1134,7 +1136,7 @@ document.addEventListener('click', async e => {
     } catch (err) { toast(err.message); }
   }
   if (action === 'clients-prev' || action === 'clients-next') {
-    await loadPortfolio(Math.max(0, portfolio.offset + (action === 'clients-next' ? 50 : -50)));
+    await loadPortfolio(Math.max(0, portfolio.offset + (action === 'clients-next' ? 20 : -20)));
   }
   if (action === 'activity-prev' || action === 'activity-next') {
     const history = portfolio.activityHistory || [];
@@ -1179,6 +1181,16 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'client-sort') {
+    clientSort = e.target.value;
+    loadPortfolio(0);
+  }
+  if (e.target.id === 'activity-sort') {
+    activitySort = e.target.value;
+    portfolio.activityOffset = 0;
+    portfolio.activityHistory = [];
+    loadPortfolio();
+  }
   if (e.target.id === 'compare-scenario') { compareScenario = e.target.value; render(); }
   if (e.target.id === 'nav-date') { navDate = e.target.value; navOffset = 0; loadNav(); }
   if (e.target.matches('[data-scan]')) {

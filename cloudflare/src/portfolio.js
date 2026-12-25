@@ -392,13 +392,14 @@ export async function portfolioRoute(request, env, agent) {
   if (path === '/api/portfolio/activity' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(10000000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
     const type = { commission: 'Commission bill', premium: 'Premium due list' }[url.searchParams.get('kind')];
+    const sort = url.searchParams.get('sort') === 'oldest' ? 'ASC' : 'DESC';
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
         WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) ${type ? 'AND r.report_type=?' : ''}
-        ORDER BY e.received_at DESC,e.id LIMIT 101 OFFSET ?`, agent, ...(type ? [type] : []), offset);
+        ORDER BY e.received_at ${sort},e.id ${sort} LIMIT 41 OFFSET ?`, agent, ...(type ? [type] : []), offset);
     const query = text(url.searchParams.get('q'), 120).toLowerCase();
-    const decoded = await Promise.all(rows.slice(0, 100).map(async (e, index) => {
+    const decoded = await Promise.all(rows.slice(0, 40).map(async (e, index) => {
       const data = JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id));
       if (!isClientActivity(data.fields || {}, e.report_type)) return null;
       const fields = activityFields(data.fields || {}, e.report_type);
@@ -409,8 +410,8 @@ export async function portfolioRoute(request, env, agent) {
         fields: activityFields(data.fields || {}, e.report_type) } };
     }));
     const clients = decoded.filter(Boolean);
-    const nextOffset = clients.length > 50 ? offset + clients[50].index : rows.length > 100 ? offset + 100 : null;
-    return reply({ entries: clients.slice(0, 50).map(item => item.entry), more: nextOffset !== null, nextOffset });
+    const nextOffset = clients.length > 20 ? offset + clients[20].index : rows.length > 40 ? offset + 40 : null;
+    return reply({ entries: clients.slice(0, 20).map(item => item.entry), more: nextOffset !== null, nextOffset });
   }
   if (path === '/api/portfolio/summary' && request.method === 'GET') {
     const today = new Date().toISOString().slice(0, 10);
@@ -429,22 +430,25 @@ export async function portfolioRoute(request, env, agent) {
   if (path === '/api/portfolio/clients' && request.method === 'GET') {
     const words = tokens(url.searchParams.get('q') || '');
     const offset = Math.max(0, Math.min(100000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
+    const order = url.searchParams.get('sort') === 'oldest' ? 'ASC' : 'DESC';
     let rows, hashesForCount = [];
     if (words.length) {
       const key = await indexKey(env);
       const hashes = await Promise.all(words.map(w => indexHash(key, agent, 'word:' + w)));
       hashesForCount = hashes;
-      rows = await all(env.DB, `SELECT client_id AS id FROM portfolio_search WHERE agent_id=?
-        AND token_hash IN (${hashes.map(() => '?').join(',')}) GROUP BY client_id HAVING COUNT(DISTINCT token_hash)=?
-        ORDER BY client_id LIMIT 51 OFFSET ?`, agent, ...hashes, hashes.length, offset);
-    } else rows = await all(env.DB, 'SELECT id FROM clients WHERE agent_id=? ORDER BY updated_at DESC,id LIMIT 51 OFFSET ?', agent, offset);
-    const clients = await Promise.all(rows.slice(0, 50).map(r => clientDetail(env, agent, r.id)));
+      rows = await all(env.DB, `SELECT ps.client_id AS id FROM portfolio_search ps
+        JOIN clients c ON c.id=ps.client_id AND c.agent_id=ps.agent_id
+        WHERE ps.agent_id=? AND ps.token_hash IN (${hashes.map(() => '?').join(',')})
+        GROUP BY ps.client_id HAVING COUNT(DISTINCT ps.token_hash)=?
+        ORDER BY MAX(c.updated_at) ${order},ps.client_id ${order} LIMIT 21 OFFSET ?`, agent, ...hashes, hashes.length, offset);
+    } else rows = await all(env.DB, `SELECT id FROM clients WHERE agent_id=? ORDER BY updated_at ${order},id ${order} LIMIT 21 OFFSET ?`, agent, offset);
+    const clients = await Promise.all(rows.slice(0, 20).map(r => clientDetail(env, agent, r.id)));
     const totalRow = words.length
       ? await one(env.DB, `SELECT COUNT(*) AS n FROM (SELECT client_id FROM portfolio_search WHERE agent_id=?
           AND token_hash IN (${hashesForCount.map(() => '?').join(',')}) GROUP BY client_id HAVING COUNT(DISTINCT token_hash)=?)`,
           agent, ...hashesForCount, hashesForCount.length)
       : await one(env.DB, 'SELECT COUNT(*) AS n FROM clients WHERE agent_id=?', agent);
-    return reply({ clients, more: rows.length > 50, total: totalRow?.n || 0 });
+    return reply({ clients, more: rows.length > 20, total: totalRow?.n || 0 });
   }
   const activityMatch = path.match(/^\/api\/portfolio\/clients\/([a-f0-9-]{36})\/activity$/);
   if (activityMatch && request.method === 'GET') {
