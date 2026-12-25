@@ -5,7 +5,7 @@ import { gmailRoute, gmailState, dispatchGmailJobs, consumeGmailJob, session } f
 import { portfolioRoute } from './portfolio.js';
 import { dispatchPortfolioImports, consumePortfolioImport, dispatchPortfolioLinks, consumePortfolioLinks } from './portfolio.js';
 import { runNavTick, navRoute } from './nav.js';
-import { advisorRoute } from './advisor.js';
+import { advisorRoute, premiumCalculatorRoute } from './advisor.js';
 import { seal, open, indexKey, indexHash } from './vault.js';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -106,6 +106,7 @@ export default {
         if (response) return response;
       }
       if (url.pathname === '/api/advisor/recommend') return await advisorRoute(request, env);
+      if (url.pathname === '/api/premium-calculator/estimate') return await premiumCalculatorRoute(request, env);
       if (url.pathname.startsWith('/api/portfolio/')) {
         return await portfolioGet(request, env, await session(request, env));
       }
