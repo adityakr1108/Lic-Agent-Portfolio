@@ -4,7 +4,6 @@ import { scheduledWork } from './scheduler.js';
 import { gmailRoute, gmailState, dispatchGmailJobs, consumeGmailJob, session } from './gmail.js';
 import { portfolioRoute } from './portfolio.js';
 import { dispatchPortfolioImports, consumePortfolioImport, dispatchPortfolioLinks, consumePortfolioLinks } from './portfolio.js';
-import { runNavTick, navRoute } from './nav.js';
 import { advisorRoute, premiumCalculatorRoute } from './advisor.js';
 import { seal, open, indexKey, indexHash } from './vault.js';
 
@@ -76,8 +75,6 @@ async function portfolioGet(request, env, agent) {
 }
 export default {
   async scheduled(controller, env) {
-    try { await runNavTick(env.DB, controller.scheduledTime); }
-    catch { console.error('NAV schedule will be retried.'); }
     await scheduledWork(env, controller.scheduledTime);
     await dispatchGmailJobs(env);
     await dispatchPortfolioImports(env);
@@ -97,10 +94,6 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
-      if (url.pathname.startsWith('/api/nav') && request.method === 'GET') {
-        const response = await navRoute(env.DB, url);
-        if (response) return response;
-      }
       if (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/auth/signin')) {
         const response = await authRoute(request, env);
         if (response) return response;

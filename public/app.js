@@ -30,7 +30,6 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 const money = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const dateLabel = d => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 const workspaceDateTime = value => new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-const snapshotDate = value => new Date(value).toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: 'UTC' });
 const monthLabel = d => d.toLocaleDateString('en-IN', { month: 'short' });
 const initials = name => name.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join('');
 const palette = ['#eae5ff:#6551bf', '#dff3ef:#267b69', '#ffeadc:#a75b2a', '#e2edff:#426ca9', '#fbe1ed:#a84b76'];
@@ -67,8 +66,6 @@ let cloudLoadId = 0;
 let globalSearchTimer;
 let globalSearchId = 0;
 let globalResults = { query: '', clients: [], loading: false, error: '' };
-let navData = { rows: [], dates: [], more: false };
-let navQuery = '', navDate = '', navOffset = 0, navLoadId = 0, navHistoryId = 0, navTimer;
 let portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
 let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
@@ -143,7 +140,6 @@ function setNavigationOpen(open) {
 }
 function navigate(next, keepSearch = false) {
   const pageChanged = page !== next;
-  if (next !== 'fundnav') { clearTimeout(navTimer); navLoadId++; }
   clearTimeout(portfolioSearchTimer);
   if (pageChanged) { clientQuery = ''; activityQuery = ''; portfolio.activityOffset = 0; portfolio.activityHistory = []; }
   page = next;
@@ -155,7 +151,6 @@ function navigate(next, keepSearch = false) {
   if (pageChanged) window.scrollTo(0, 0);
   if (state.cloud && state.connected && ['profile'].includes(next)) loadSyncStatus();
   if (state.cloud && state.connected && ['overview', 'payments', 'customers', 'profile'].includes(next)) loadPortfolio();
-  if (next === 'fundnav') loadNav();
 }
 function actionLabel() { return state.connected ? (busy ? 'Syncing…' : 'Sync Gmail') : 'Connect Gmail'; }
 function heading(title, subtitle, actions = '') {
@@ -733,7 +728,7 @@ const schemeHindi = {
   'No premium examples or rider details have been extracted for this version. See the official documents.': 'इस संस्करण के प्रीमियम उदाहरण या राइडर विवरण उपलब्ध नहीं हैं। आधिकारिक दस्तावेज़ देखें।',
   'Confirm coverage, exclusions and the effect of stopping payments in the policy document.': 'कवर, अपवाद और भुगतान रोकने के प्रभाव की पुष्टि पॉलिसी दस्तावेज़ में करें।',
   'Historical brochure': 'पुराना ब्रोशर', 'Check the brochure dates against the client’s policy issue date.': 'ब्रोशर की तारीखों का मिलान ग्राहक की पॉलिसी जारी होने की तारीख से करें।',
-  'Brochure reference material': 'ब्रोशर की संदर्भ सामग्री', 'View fund NAV': 'फंड का NAV देखें',
+  'Brochure reference material': 'ब्रोशर की संदर्भ सामग्री',
   'Brochure page': 'ब्रोशर पृष्ठ', 'Published premium examples': 'प्रकाशित प्रीमियम उदाहरण',
   'Sample scenarios from the brochure. Confirm the client’s premium with LIC.': 'ये ब्रोशर के उदाहरण हैं। ग्राहक के प्रीमियम की पुष्टि LIC से करें।',
   'Age': 'आयु', 'Term': 'अवधि', 'Pay term': 'प्रीमियम भुगतान अवधि', 'Mode': 'भुगतान का तरीका', 'Premium': 'प्रीमियम', 'Source': 'स्रोत',
@@ -1147,7 +1142,6 @@ function openScheme(id) {
       <div class="policy-actions">
         ${canCalculate ? `<button type="button" class="primary" data-calc-scheme="${esc(r.id)}">${icon('calculator')}${text('Calculate premium')}</button>` : ''}
         <button type="button" class="secondary" data-compare-add="${esc(r.id)}">${text('Compare plan')}</button>
-        ${r.planNo && ['Unit Linked','Pension','Health Insurance'].includes(r.category) ? `<button type="button" class="secondary" data-nav-plan="${esc(r.planNo)}">${icon('trend')}${text('View fund NAV')}</button>` : ''}
       </div></header>
     ${historical ? `<p class="catalog-warning"><strong>${text(r.status === 'Withdrawn' ? 'Withdrawn' : 'Historical brochure')}</strong> · ${text('Check the brochure dates against the client’s policy issue date.')}</p>` : ''}
     ${catalog.warnings?.some(w => w.startsWith(r.id + ':')) ? `<p class="catalog-warning">${text('Some details could not be refreshed. Check the official listing and documents.')}</p>` : ''}
@@ -1189,115 +1183,6 @@ function linkedScheme(payment) {
   if (!name || name === 'notfound') return null;
   const matches = catalog.records.filter(r => normalize(r.name) === name);
   return matches.length === 1 ? matches[0] : null;
-}
-const fundValue = value => value == null || value === '' ? '—' : esc(value);
-function fundNavResults() {
-  if (navData.loading) return '<div class="empty">Loading fund NAVs…</div>';
-  if (navData.requestError) return `<div class="empty" role="alert"><p>${esc(navData.requestError)}</p><button class="secondary" type="button" data-action="nav-retry">Retry</button></div>`;
-  if (!navData.rows.length) return '<div class="empty">No fund NAVs found for this selection.</div>';
-  return `<div class="fund-table-wrap"><table class="fund-table" role="table" aria-label="LIC fund values">
-    <thead role="rowgroup"><tr role="row">${['Plan', 'Fund', 'SFIN', 'NAV (₹)', 'Repurchase (₹)', 'Sale (₹)', 'History'].map(label => `<th scope="col" role="columnheader">${label}</th>`).join('')}</tr></thead>
-    <tbody role="rowgroup">${navData.rows.map(r => `<tr role="row">
-      <td role="cell" class="fund-plan"><strong>${esc(r.planName)}</strong><small>Plan ${esc(r.planNo)}</small></td>
-      <td role="cell" data-fund-label="Fund">${esc(r.fundName)}</td>
-      <td role="cell" class="fund-sfin" data-fund-label="SFIN">${esc(r.sfin)}</td>
-      <td role="cell" class="fund-number fund-nav-value" data-fund-label="NAV (₹)">${fundValue(r.nav)}</td>
-      <td role="cell" class="fund-number" data-fund-label="Repurchase (₹)">${fundValue(r.repurchase)}</td>
-      <td role="cell" class="fund-number" data-fund-label="Sale (₹)">${fundValue(r.sale)}</td>
-      <td role="cell" class="fund-history-cell"><button type="button" class="secondary" data-nav-history-plan="${esc(r.planNo)}"
-        data-nav-history-sfin="${esc(r.sfin)}" aria-label="History for ${esc(r.planName)}, ${esc(r.fundName)}">${icon('clock')}History</button></td></tr>`).join('')}
-    </tbody></table></div>`;
-}
-function fundNavMeta() {
-  return `<dl class="fund-snapshot-facts">
-    <div><dt>NAV snapshot</dt><dd>${navData.loading ? 'Loading…' : navData.requestError ? 'Unavailable' : navData.date ? esc(snapshotDate(navData.date)) : 'Awaiting first import'}</dd></div>
-    <div><dt>Last LIC source check</dt><dd>${navData.lastCheckedAt ? esc(workspaceDateTime(navData.lastCheckedAt)) : '—'}</dd></div></dl>
-    ${navData.error ? `<p class="catalog-warning">Latest source check failed. Saved NAV values are still available. ${esc(navData.error)}</p>` : ''}`;
-}
-function fundNavDates() {
-  return '<option value="">Latest available</option>' + (navData.dates || []).map(d =>
-    '<option value="' + esc(d) + '" ' + (navDate === d ? 'selected' : '') + '>' + esc(snapshotDate(d)) + '</option>').join('');
-}
-function fundNavRange() {
-  if (navData.loading || navData.requestError || !navData.rows.length) return 'Page ' + (navOffset / 50 + 1);
-  const first = navOffset + 1, last = navOffset + navData.rows.length;
-  return first === last ? 'Result ' + first : 'Results ' + first + '–' + last;
-}
-function fundNavPage() {
-  return heading('Fund NAV', 'Browse LIC’s unit-linked fund values and saved history.',
-    '<a class="secondary fund-source-link" href="https://licindia.in/plan-nav1" target="_blank" rel="noopener noreferrer">' + icon('link') + 'Official LIC source</a>')
-    + `<section class="panel fund-panel" aria-labelledby="nav-results-title">
-      <header class="fund-panel-head"><div class="settings-card-head"><span class="settings-mark fund-mark">${icon('trend')}</span>
-        <div><h2 id="nav-results-title" tabindex="-1">Fund values</h2><p>LIC is checked every 15 days. History shows the snapshots collected.</p></div></div>
-        <div id="nav-meta">${fundNavMeta()}</div></header>
-      <div class="fund-filters">${portfolioSearch('nav-search', navQuery, 'Plan number, fund name or SFIN', 'Find a fund')}
-        <label>NAV date<select id="nav-date">${fundNavDates()}</select></label>
-        <button class="secondary" type="button" data-action="nav-clear" ${navQuery || navDate ? '' : 'hidden'}>Clear filters</button></div>
-      <div id="nav-results" aria-live="polite">${fundNavResults()}</div>
-      <footer class="fund-footer"><span id="nav-range">${fundNavRange()}</span><nav aria-label="Fund values pages">
-        <button class="secondary" type="button" data-action="nav-prev" ${navOffset && !navData.loading ? '' : 'disabled'}>Previous</button>
-        <button class="secondary" type="button" data-action="nav-next" ${navData.more && !navData.loading && !navData.requestError ? '' : 'disabled'}>Next</button></nav></footer>
-    </section>`;
-}
-function updateNavView() {
-  document.querySelector('#nav-meta').innerHTML = fundNavMeta();
-  document.querySelector('#nav-results').innerHTML = fundNavResults();
-  document.querySelector('#nav-range').textContent = fundNavRange();
-  document.querySelector('[data-action="nav-prev"]').disabled = !navOffset || navData.loading;
-  document.querySelector('[data-action="nav-next"]').disabled = !navData.more || navData.loading || Boolean(navData.requestError);
-  document.querySelector('[data-action="nav-clear"]').hidden = !navQuery && !navDate;
-}
-async function loadNav() {
-  clearTimeout(navTimer);
-  const id = ++navLoadId;
-  navData = { ...navData, loading: true, requestError: '' };
-  if (page === 'fundnav') updateNavView();
-  try {
-    const params = new URLSearchParams({ q: navQuery, offset: String(navOffset) });
-    if (navDate) params.set('date', navDate);
-    const result = await api('/api/nav?' + params);
-    if (id !== navLoadId) return;
-    navData = { ...result, loading: false };
-  } catch (error) {
-    if (id !== navLoadId) return;
-    navData = { ...navData, loading: false, requestError: error.message };
-  }
-  if (page !== 'fundnav') return;
-  document.querySelector('#nav-date').innerHTML = fundNavDates();
-  updateNavView();
-}
-async function openNavHistory(plan, sfin) {
-  const id = ++navHistoryId;
-  if (overlay.hidden) lastFocus = document.activeElement;
-  const drawer = overlay.querySelector('.drawer');
-  drawer.classList.add('fund-history-drawer');
-  const content = document.querySelector('#drawer-content');
-  const row = navData.rows.find(item => String(item.planNo) === plan && item.sfin === sfin);
-  const historyBody = (fund, body) => `<div class="fund-history-guide">
-    <div class="fund-history-identity"><span class="settings-mark fund-mark">${icon('trend')}</span>
-      <h2 id="drawer-title">${esc(fund?.planName || 'Fund history')}</h2>
-      <p>${[fund?.fundName, 'Plan ' + plan, sfin].filter(Boolean).map(esc).join(' · ')}</p></div>
-    ${body}</div>`;
-  document.querySelector('.drawer-head > span').textContent = 'FUND NAV HISTORY';
-  content.innerHTML = historyBody(row, '<p role="status">Loading saved NAV history…</p>');
-  overlay.hidden = false;
-  drawer.scrollTop = 0;
-  document.querySelector('#close-drawer').focus({ preventScroll: true });
-  try {
-    const result = await api('/api/nav/history?' + new URLSearchParams({ plan, sfin }));
-    if (id !== navHistoryId || overlay.hidden) return;
-    const latest = result.rows[0];
-    content.innerHTML = historyBody(latest || row, latest ? `<dl class="fund-snapshot-facts">
-      <div><dt>Latest saved NAV (₹)</dt><dd>${fundValue(latest.nav)}</dd></div>
-      <div><dt>Snapshot date</dt><dd>${esc(snapshotDate(latest.date))}</dd></div></dl>
-      <section class="fund-history-values"><h3>Saved snapshots</h3><div class="fund-table-wrap">
-      <table aria-label="Saved fund values"><thead><tr>${['NAV date', 'NAV (₹)', 'Repurchase (₹)', 'Sale (₹)'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
-      <tbody>${result.rows.map(saved => `<tr><th scope="row">${esc(snapshotDate(saved.date))}</th><td class="fund-nav-value">${fundValue(saved.nav)}</td>
-        <td>${fundValue(saved.repurchase)}</td><td>${fundValue(saved.sale)}</td></tr>`).join('')}</tbody></table></div></section>`
-      : '<p>No saved history for this fund.</p>');
-  } catch (error) {
-    if (id === navHistoryId && !overlay.hidden) content.innerHTML = historyBody(row, '<p role="alert">' + esc(error.message) + '</p>');
-  }
 }
 function searchPage() {
   const q = globalResults.query.trim(), terms = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1343,7 +1228,7 @@ function render() {
   if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
   if (state.cloud && !state.connected && ['payments', 'customers'].includes(page)) page = 'profile';
   main.dataset.workspacePage = page;
-  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', compare: 'Compare plans', advisor: 'Plan advisor', calculator: 'Premium calculator', fundnav: 'Fund NAV', search: 'Search' };
+  const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', compare: 'Compare plans', advisor: 'Plan advisor', calculator: 'Premium calculator', search: 'Search' };
   document.querySelector('#crumb').textContent = titles[page];
   document.querySelectorAll('.nav-item').forEach(b => {
     b.classList.toggle('active', b.dataset.page === page);
@@ -1354,7 +1239,7 @@ function render() {
   const badge = state.registered ? state.registered[0].toUpperCase() : 'LE';
   document.querySelector('.profile-button .avatar').textContent = badge;
   document.querySelector('.top-avatar').textContent = badge;
-  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, compare: comparePage, advisor: advisorPage, calculator: () => calculatorPage(catalog.records), fundnav: fundNavPage, search: searchPage })[page]();
+  main.innerHTML = ({ overview, payments, customers, profile: gmailPage, schemes: schemesPage, compare: comparePage, advisor: advisorPage, calculator: () => calculatorPage(catalog.records), search: searchPage })[page]();
   if (offlineData && state.cloud && state.signedIn) main.insertAdjacentHTML('afterbegin', '<div class="offline-notice" role="status"><strong>Offline copy</strong><span>Showing saved client and payment data from this device. Changes require a connection.</span></div>');
   maybeShowWelcomeGuide();
   if (searchFocus) {
@@ -1403,9 +1288,9 @@ function openPayment(id) {
   overlay.hidden = false; document.querySelector('#close-drawer').focus();
 }
 function closePayment() {
-  scanRun++; navHistoryId++; scanPending = []; scanText = '';
+  scanRun++; scanPending = []; scanText = '';
   overlay.hidden = true; selectedId = null;
-  overlay.querySelector('.drawer').classList.remove('policy-drawer', 'fund-history-drawer');
+  overlay.querySelector('.drawer').classList.remove('policy-drawer');
   if (lastFocus?.isConnected) lastFocus.focus();
 }
 async function gmailAction() {
@@ -1440,13 +1325,6 @@ document.addEventListener('click', async e => {
     compareIds = compareIds.filter(id => id !== removeCompare.dataset.compareRemove);
     render(); return;
   }
-  const navPlan = e.target.closest('[data-nav-plan]');
-  if (navPlan) {
-    navQuery = navPlan.dataset.navPlan; navDate = ''; navOffset = 0;
-    closePayment(); navigate('fundnav'); return;
-  }
-  const navHistory = e.target.closest('[data-nav-history-plan]');
-  if (navHistory) { await openNavHistory(navHistory.dataset.navHistoryPlan, navHistory.dataset.navHistorySfin); return; }
   const calcScheme = e.target.closest('[data-calc-scheme]');
   if (calcScheme) {
     const scheme = catalog.records.find(r => r.id === calcScheme.dataset.calcScheme);
@@ -1489,19 +1367,6 @@ document.addEventListener('click', async e => {
     return;
   }
   if (action === 'guide-profile') { closeWelcomeGuide(); navigate('profile'); return; }
-  if (action === 'nav-prev' || action === 'nav-next') {
-    navOffset = Math.max(0, navOffset + (action === 'nav-next' ? 50 : -50));
-    document.getElementById('nav-results-title')?.focus();
-    await loadNav(); return;
-  }
-  if (action === 'nav-clear') {
-    navQuery = ''; navDate = ''; navOffset = 0;
-    const field = document.getElementById('nav-search');
-    field.value = ''; field.focus();
-    document.getElementById('nav-date').value = '';
-    await loadNav(); return;
-  }
-  if (action === 'nav-retry') { await loadNav(); return; }
   if (action === 'new-client' || action === 'scan-client') {
     scanRun++; scanPending = []; scanText = '';
     openEntry({}, action === 'scan-client');
@@ -1598,7 +1463,6 @@ document.addEventListener('change', e => {
     loadPortfolio();
   }
   if (e.target.id === 'compare-scenario') { compareScenario = e.target.value; render(); }
-  if (e.target.id === 'nav-date') { navDate = e.target.value; navOffset = 0; loadNav(); }
   if (e.target.id === 'privacy-contact' || e.target.id === 'privacy-ocr') {
     const form = e.target.form;
     privacyDraft = { account: state.account, contactEnabled: form.elements.contact.checked, ocrEnabled: form.elements.ocr.checked };
@@ -1689,10 +1553,6 @@ document.addEventListener('input', e => {
     portfolioLoadId++;
     clearTimeout(portfolioSearchTimer);
     portfolioSearchTimer = setTimeout(() => loadPortfolio(0), 300);
-  }
-  if (e.target.id === 'nav-search') {
-    navQuery = e.target.value; navOffset = 0; navLoadId++;
-    clearTimeout(navTimer); navTimer = setTimeout(loadNav, 300);
   }
   if (e.target.id === 'link-client-search') {
     document.querySelector('[name="existingClientId"]').value = '';
