@@ -1,5 +1,5 @@
 import { appSession } from './auth.js';
-import { providerRiderFieldMatches, validatePremiumInputs } from '../../public/premium-plan-rules.js';
+import { extractProviderRiderInputs, providerRiderFieldMatches, validatePremiumInputs } from '../../public/premium-plan-rules.js';
 
 const reply = (value, status = 200) => Response.json(value, {
   status,
@@ -208,24 +208,10 @@ async function calculatePlanEstimate(needs, planNo) {
       if (code === '714') Object.assign(formFields, { adbd: '0', fage: needs.proposerAge == null ? '' : String(needs.proposerAge) });
       else if (needs.proposerAge != null) formFields.fage = String(needs.proposerAge);
       const selectedRiders = needs.riders || {};
-      const riderInputs = [...html.matchAll(/<input\b[^>]*type=["']checkbox["'][^>]*>/gi)].map(([, tag]) => {
-        const name = attr(tag, 'name'), id = attr(tag, 'id');
-        if (!name) return null;
-        let label = '';
-        if (id) {
-          const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const associated = html.match(new RegExp('<label\\b[^>]*for=(?:"|\\x27)' + escapedId + '(?:"|\\x27)[^>]*>([\\s\\S]*?)<\\/label>', 'i'));
-          if (associated) label = associated[1];
-        }
-        if (!label) {
-          const inputIndex = html.indexOf(tag);
-          label = html.slice(inputIndex, inputIndex + 500);
-        }
-        return { name, value: attr(tag, 'value') || '1', label: label.replace(/<[^>]*>/g, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ') };
-      }).filter(Boolean);
+      const riderInputs = extractProviderRiderInputs(html);
       for (const key of ['adbd', 'term', 'pwb']) {
         if (!selectedRiders[key]) continue;
-        const input = riderInputs.find(item => providerRiderFieldMatches(key, item.name, item.label));
+        const input = riderInputs.find(item => providerRiderFieldMatches(key, item.name, item.label, item.id));
         if (!input) {
           console.warn('Requested rider input was not found for plan ' + code + ': ' + key);
           const riderLabel = ({ adbd: 'AD & DB', term: 'Term', pwb: 'PWB' })[key];

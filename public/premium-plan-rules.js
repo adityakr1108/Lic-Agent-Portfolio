@@ -48,8 +48,8 @@ export function validatePremiumInputs(input) {
   return null;
 }
 
-export function providerRiderFieldMatches(key, name, label = '') {
-  const normalizedName = String(name || '').replace(/[^a-z0-9_]/gi, '');
+export function providerRiderFieldMatches(key, name, label = '', id = '') {
+  const normalizedNames = [name, id].map(value => String(value || '').replace(/[^a-z0-9_]/gi, ''));
   const normalizedLabel = String(label || '');
   const aliases = {
     adbd: /^(?:adbd|addb|accidental(?:_benefit|_death_disability)?(?:_rider)?)$/i,
@@ -57,8 +57,36 @@ export function providerRiderFieldMatches(key, name, label = '') {
     pwb: /^(?:pwb|premium_waiver(?:_benefit)?(?:_rider)?)$/i
   };
   if (!aliases[key]) return false;
-  if (aliases[key].test(normalizedName)) return true;
+  if (normalizedNames.some(value => aliases[key].test(value))) return true;
+  if (key === 'adbd' && normalizedNames.some(value => /(?:^|_)(?:adbd|addb)(?:_|$)|accidental/i.test(value))) return true;
+  if (key === 'term' && normalizedNames.some(value => /term/.test(value) && /(?:rider|assurance|cover)/.test(value))) return true;
+  if (key === 'pwb' && normalizedNames.some(value => /(?:^|_)pwb(?:_|$)|premium.?waiver/i.test(value))) return true;
   if (key === 'adbd') return /(?:AD\s*(?:&|and)\s*DB|accidental.{0,35}(?:death|disability))/i.test(normalizedLabel);
-  if (key === 'term') return /term\s+(?:assurance\s+)?rider/i.test(normalizedLabel);
+  if (key === 'term') return /term\s+(?:assurance\s+)?rider|term.{0,24}rider|rider.{0,24}term/i.test(normalizedLabel);
   return /(?:\bPWB\b|premium\s+waiver)/i.test(normalizedLabel);
+}
+
+export function extractProviderRiderInputs(html) {
+  const attr = (tag, name) => {
+    const match = String(tag || '').match(new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(?:"([^"]*)"|\\x27([^\\x27]*)\\x27|([^\\s>]+))', 'i'));
+    return match ? (match[1] ?? match[2] ?? match[3] ?? '') : '';
+  };
+  const tags = String(html || '').match(/<input\b(?=[^>]*\btype\s*=\s*(?:["']checkbox["']|checkbox\b))[^>]*>/gi) || [];
+  return tags.map(tag => {
+    const name = attr(tag, 'name'), id = attr(tag, 'id');
+    if (!name) return null;
+    let label = '';
+    if (id) {
+      const associated = [...String(html).matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>/gi)]
+        .find(([, opening]) => attr('<label ' + opening + '>', 'for') === id);
+      if (associated) label = associated[2];
+    }
+    if (!label) {
+      const inputIndex = String(html).indexOf(tag);
+      const labelStart = String(html).lastIndexOf('<label', inputIndex);
+      const labelEnd = String(html).indexOf('</label>', inputIndex);
+      if (labelStart >= 0 && inputIndex - labelStart < 500 && labelEnd > inputIndex) label = String(html).slice(labelStart, labelEnd + 8);
+    }
+    return { name, id, value: attr(tag, 'value') || '1', label: label.replace(/<[^>]*>/g, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ') };
+  }).filter(Boolean);
 }
