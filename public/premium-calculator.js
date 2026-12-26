@@ -90,9 +90,14 @@ function renderCalculator(root, result = '', error = '', busy = false) {
     + '<button class="primary" type="submit" ' + (busy ? 'disabled' : '') + '>' + (busy ? 'Calculating…' : 'Calculate premium') + '</button>'
     + (error ? '<p class="advisor-error" role="alert">' + esc(error) + ' <a href="https://www.licpremiumcalculator.in/' + plan.slug + '" target="_blank" rel="noopener noreferrer">Open this calculator directly</a></p>' : '') + '</form></section>'
     + '<div class="premium-calc-result-slot" aria-live="polite">' + (result || '<section class="panel premium-calc-placeholder"><span class="advisor-result-mark">₹</span><h2>Your estimate will appear here</h2><p>Payment modes and calculator-reported benefits appear after a successful calculation.</p></section>') + '</div>'
-    : '<section class="premium-calc-intro"><span class="category-tag">Eight available calculators</span><h2>Choose a LIC plan</h2><p>Select one of the plans supported by the independent calculator. Each option opens a form with inputs for that plan.</p></section>'
-      + '<div class="premium-calc-plan-grid">' + plans.map(planItem => '<button type="button" class="premium-calc-plan-card" data-calc-open="' + planItem.code + '"><span class="premium-calc-icon">' + (planItem.code === '883' ? '₹' : '✦') + '</span><strong>' + planItem.name + '</strong><span>Plan ' + planItem.code + (planItem.code === '883' ? ' · Single payment' : '') + '</span><small>Enter details and calculate</small></button>').join('') + '</div>';
-  root.innerHTML = '<div class="page-heading"><div><h1>Premium calculator</h1><p class="subtitle">Calculate an estimate for one of the eight supported LIC plans.</p></div></div>'
+    : '<section class="premium-calc-plans" aria-labelledby="calculator-plans-title"><h2 id="calculator-plans-title">Choose a LIC plan</h2>'
+      + '<div class="premium-calc-plan-grid">' + plans.map(planItem => {
+        const payment = planItem.code === '883' ? '<small>Single payment</small>' : '';
+        return '<button type="button" class="premium-calc-plan-card" data-calc-open="' + planItem.code + '">'
+          + '<span class="premium-calc-plan-code">Plan ' + planItem.code + '</span><strong>' + planItem.name + '</strong>'
+          + payment + '<span class="premium-calc-plan-arrow" aria-hidden="true">→</span></button>';
+      }).join('') + '</div></section>';
+  root.innerHTML = '<div class="page-heading"><div><h1>Premium calculator</h1><p class="subtitle">Estimate premiums and compare payment modes for supported LIC plans.</p></div></div>'
     + '<div class="premium-calc-page">' + body + '<p class="calc-disclaimer">Premiums and benefits come from an independent third-party calculator and are illustrative, not LIC quotes. Verify the final quote, eligibility, riders and policy terms with LIC.</p></div>';
 }
 

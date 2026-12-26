@@ -121,14 +121,32 @@ function safeStorageGet(key) { try { return localStorage.getItem(key); } catch {
 function clearOfflineCopies() {
   try { for (let i = localStorage.length - 1; i >= 0; i--) { const key = localStorage.key(i); if (key?.startsWith(offlinePrefix)) localStorage.removeItem(key); } } catch { /* Storage may be disabled. */ }
 }
+const sidebar = document.querySelector('#sidebar');
+const menuToggle = document.querySelector('#menu-toggle');
+const navScrim = document.querySelector('#nav-scrim');
+const mobileNavigation = matchMedia('(max-width: 760px)');
+function setNavigationOpen(open) {
+  sidebar.classList.toggle('open', open);
+  navScrim.hidden = !open;
+  menuToggle.setAttribute('aria-expanded', String(open));
+  menuToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+  if (open) {
+    const activeLink = sidebar.querySelector('[aria-current="page"]') || sidebar.querySelector('.nav-item');
+    activeLink?.focus();
+  }
+}
 function navigate(next, keepSearch = false) {
+  const pageChanged = page !== next;
   if (next !== 'fundnav') { clearTimeout(navTimer); navLoadId++; }
   clearTimeout(portfolioSearchTimer);
-  if (next !== page) { clientQuery = ''; activityQuery = ''; portfolio.activityOffset = 0; portfolio.activityHistory = []; }
+  if (pageChanged) { clientQuery = ''; activityQuery = ''; portfolio.activityOffset = 0; portfolio.activityHistory = []; }
   page = next;
   if (!keepSearch) { search = ''; searchInput.value = ''; statusFilter = 'All'; clearTimeout(globalSearchTimer); globalSearchId++; }
-  document.querySelector('#sidebar').classList.remove('open');
+  const menuWasOpen = sidebar.classList.contains('open');
+  setNavigationOpen(false);
   render();
+  if (menuWasOpen) main.focus({ preventScroll: true });
+  if (pageChanged) window.scrollTo(0, 0);
   if (state.cloud && state.connected && ['profile'].includes(next)) loadSyncStatus();
   if (state.cloud && state.connected && ['overview', 'payments', 'customers', 'profile'].includes(next)) loadPortfolio();
   if (next === 'fundnav') loadNav();
@@ -1016,6 +1034,7 @@ function render() {
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
   if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
   if (state.cloud && !state.connected && ['payments', 'customers'].includes(page)) page = 'profile';
+  main.dataset.workspacePage = page;
   const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', compare: 'Compare plans', advisor: 'Plan advisor', calculator: 'Premium calculator', fundnav: 'Fund NAV', search: 'Search' };
   document.querySelector('#crumb').textContent = titles[page];
   document.querySelectorAll('.nav-item').forEach(b => {
@@ -1341,11 +1360,20 @@ searchInput.addEventListener('input', () => {
 document.querySelector('#global-search-form').addEventListener('submit', e => {
   e.preventDefault(); clearTimeout(globalSearchTimer); runGlobalSearch();
 });
-document.querySelector('#menu-toggle').addEventListener('click', () => document.querySelector('#sidebar').classList.toggle('open'));
+menuToggle.addEventListener('click', () => setNavigationOpen(!sidebar.classList.contains('open')));
+navScrim.addEventListener('click', () => {
+  setNavigationOpen(false);
+  menuToggle.focus();
+});
+mobileNavigation.addEventListener('change', () => setNavigationOpen(false));
 document.querySelector('#close-drawer').addEventListener('click', closePayment);
 overlay.addEventListener('click', e => { if (e.target === overlay) closePayment(); });
 document.querySelector('#welcome-guide').addEventListener('click', e => { if (e.target.id === 'welcome-guide') closeWelcomeGuide(); });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && sidebar.classList.contains('open')) {
+    setNavigationOpen(false);
+    menuToggle.focus();
+  }
   if (e.key === 'Escape' && !overlay.hidden) closePayment();
   if (e.key === 'Escape' && !document.querySelector('#welcome-guide').hidden) closeWelcomeGuide();
   if (e.key === 'Tab' && !overlay.hidden) {
