@@ -55,6 +55,9 @@ test('recognizes canonical provider rider field names including Plan 714 adbd', 
   assert.equal(providerRiderFieldMatches('adbd', 'adbd'), true);
   assert.equal(providerRiderFieldMatches('adbd', 'accident_benefit', 'Accidental death and disability'), true);
   assert.equal(providerRiderFieldMatches('term', 'term_rider'), true);
+  assert.equal(providerRiderFieldMatches('term', 'rider_term_option'), true);
+  assert.equal(providerRiderFieldMatches('term', '', 'Term Rider'), true);
+  assert.equal(providerRiderFieldMatches('term', 'option2', 'Term Rider'), true);
   assert.equal(providerRiderFieldMatches('pwb', 'premium_waiver'), true);
   assert.equal(providerRiderFieldMatches('adbd', 'age', 'Entry age'), false);
 });

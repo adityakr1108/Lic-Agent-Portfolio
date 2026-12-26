@@ -214,18 +214,21 @@ async function calculatePlanEstimate(needs, planNo) {
         let label = '';
         if (id) {
           const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const associated = html.match(new RegExp('<label\\b[^>]*for=(?:"|\\x27)' + escapedId + '(?:"|\\x27)[^>]*>([\\s\\S]*?)<\\/label>', 'i'));
+          const associated = html.match(new RegExp('<label\\b[^>]*for=(?:"|\\x27)?' + escapedId + '(?:"|\\x27)?[^>]*>([\\s\\S]*?)<\\/label>', 'i'));
           if (associated) label = associated[1];
         }
         if (!label) {
           const inputIndex = html.indexOf(tag);
-          label = html.slice(inputIndex, inputIndex + 500);
+          const labelStart = html.lastIndexOf('<label', inputIndex);
+          const labelEnd = html.indexOf('</label>', inputIndex);
+          if (labelStart >= 0 && inputIndex - labelStart < 500 && labelEnd > inputIndex) label = html.slice(labelStart, labelEnd + 8);
+          else label = html.slice(inputIndex, inputIndex + 240);
         }
-        return { name, value: attr(tag, 'value') || '1', label: label.replace(/<[^>]*>/g, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ') };
+        return { name, id, value: attr(tag, 'value') || '1', label: label.replace(/<[^>]*>/g, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ') };
       }).filter(Boolean);
       for (const key of ['adbd', 'term', 'pwb']) {
         if (!selectedRiders[key]) continue;
-        const input = riderInputs.find(item => providerRiderFieldMatches(key, item.name, item.label));
+        const input = riderInputs.find(item => providerRiderFieldMatches(key, item.name + ' ' + item.id, item.label));
         if (!input) {
           console.warn('Requested rider input was not found for plan ' + code + ': ' + key);
           const riderLabel = ({ adbd: 'AD & DB', term: 'Term', pwb: 'PWB' })[key];

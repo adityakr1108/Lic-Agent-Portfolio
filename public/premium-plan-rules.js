@@ -58,7 +58,10 @@ export function providerRiderFieldMatches(key, name, label = '') {
   };
   if (!aliases[key]) return false;
   if (aliases[key].test(normalizedName)) return true;
+  if (key === 'adbd' && /(?:^|_)(?:adbd|addb)(?:_|$)|accidental/i.test(normalizedName)) return true;
+  if (key === 'term' && /term/.test(normalizedName) && /(?:rider|assurance|cover)/.test(normalizedName)) return true;
+  if (key === 'pwb' && /(?:^|_)pwb(?:_|$)|premium.?waiver/i.test(normalizedName)) return true;
   if (key === 'adbd') return /(?:AD\s*(?:&|and)\s*DB|accidental.{0,35}(?:death|disability))/i.test(normalizedLabel);
-  if (key === 'term') return /term\s+(?:assurance\s+)?rider/i.test(normalizedLabel);
+  if (key === 'term') return /term\s+(?:assurance\s+)?rider|term.{0,24}rider|rider.{0,24}term/i.test(normalizedLabel);
   return /(?:\bPWB\b|premium\s+waiver)/i.test(normalizedLabel);
 }
