@@ -54,6 +54,7 @@ let schemeSearch = '';
 let schemeCategory = 'All categories';
 let schemeStatus = 'Listed';
 let schemePage = 1;
+let schemeLocale = localStorage.getItem('policymitra-policy-locale') === 'hi' ? 'hi' : 'en';
 let compareIds = [], compareQuery = '', compareScenario = '';
 let advisorInput = { age: '', goal: 'savings', sumAssured: '', term: '', annualBudget: '', benefits: [] }, advisorAnswer = null, advisorBusy = false, advisorError = '';
 let catalogTimer;
@@ -642,6 +643,71 @@ const explanations = {
 };
 const schemeCategories = ['Endowment', 'Whole Life', 'Money Back', 'Term Assurance', 'Riders', 'Pension', 'Unit Linked', 'Health Insurance', 'Micro Insurance', 'GIFT City', 'Pension & Group', 'Withdrawn'];
 const schemeSize = 24;
+const calculatorPlanOrder = ['714', '715', '720', '721', '733', '736', '745', '883'];
+const schemeHindi = {
+  'Policy schemes': 'पॉलिसी योजनाएँ', 'Explore LIC plans, benefits and official policy documents.': 'LIC योजनाएँ, लाभ और आधिकारिक पॉलिसी दस्तावेज़ देखें।',
+  'Compare plans': 'योजनाओं की तुलना करें', 'Scheduled updates': 'नियमित अपडेट', 'Refreshing…': 'अपडेट हो रहा है…', 'Refresh from LIC': 'LIC से अपडेट करें',
+  'LIC policy reference library': 'LIC पॉलिसी संदर्भ पुस्तकालय', 'Search plan name, number or UIN': 'योजना का नाम, नंबर या UIN खोजें',
+  'Policy category': 'पॉलिसी श्रेणी', 'All categories': 'सभी श्रेणियाँ', 'Plan status': 'योजना की स्थिति',
+  'Listed': 'सूचीबद्ध', 'Withdrawn': 'बंद की गई', 'All': 'सभी', 'Premium calculator plans': 'प्रीमियम कैलकुलेटर की योजनाएँ',
+  'Other LIC policies': 'अन्य LIC पॉलिसियाँ', 'policy versions': 'पॉलिसी संस्करण', 'policy version': 'पॉलिसी संस्करण',
+  'Previous': 'पिछला', 'Next': 'अगला', 'Page': 'पृष्ठ', 'of': 'में से', 'No matching policy schemes found.': 'कोई मिलती-जुलती पॉलिसी योजना नहीं मिली।',
+  'Open details': 'विवरण देखें', 'Calculate premium': 'प्रीमियम की गणना करें', 'Compare plan': 'योजना की तुलना करें',
+  'POLICY SCHEME DETAILS': 'पॉलिसी योजना का विवरण', 'Plan number': 'योजना नंबर', 'Not listed': 'सूची में नहीं', 'UIN': 'UIN',
+  'Listing status': 'सूची स्थिति', 'Archive': 'अभिलेख', 'How it works': 'यह योजना कैसे काम करती है', 'Key policy facts': 'पॉलिसी की मुख्य जानकारी',
+  'Eligibility and limits': 'पात्रता और सीमाएँ', 'Limits may vary by plan option. Check the brochure for the full conditions.': 'योजना के विकल्प के अनुसार सीमाएँ बदल सकती हैं। पूरी शर्तों के लिए ब्रोशर देखें।',
+  'Source for extracted facts': 'निकाली गई जानकारी का स्रोत', 'Source for eligibility': 'पात्रता का स्रोत', 'Open LIC listing': 'LIC की सूची खोलें',
+  'Open withdrawal archive': 'बंद योजना का अभिलेख खोलें', 'Benefits and eligibility depend on the applicable policy version. Confirm terms in the official document.': 'लाभ और पात्रता संबंधित पॉलिसी संस्करण पर निर्भर करते हैं। शर्तों की पुष्टि आधिकारिक दस्तावेज़ से करें।',
+  'Structured facts are unavailable for this version. Review the official documents below.': 'इस संस्करण की व्यवस्थित जानकारी उपलब्ध नहीं है। नीचे दिए आधिकारिक दस्तावेज़ देखें।',
+  'Some details could not be refreshed. Check the official listing and documents.': 'कुछ जानकारी अपडेट नहीं हो सकी। आधिकारिक सूची और दस्तावेज़ देखें।',
+  'No document links were extracted.': 'दस्तावेज़ लिंक उपलब्ध नहीं हैं।', 'View change history': 'बदलाव का इतिहास देखें',
+  'Product type': 'उत्पाद का प्रकार', 'Free-look period': 'फ्री-लुक अवधि', 'Grace period': 'ग्रेस अवधि', 'Death cover basis': 'मृत्यु कवर का आधार',
+  'Maturity base': 'परिपक्वता लाभ का आधार', 'Death benefit floor': 'मृत्यु लाभ की न्यूनतम सीमा', 'Suicide exclusion window': 'आत्महत्या अपवाद अवधि',
+  'Guaranteed surrender value': 'गारंटीकृत समर्पण मूल्य', 'Maturity conditions': 'परिपक्वता की शर्तें', 'Minimum entry age': 'न्यूनतम प्रवेश आयु',
+  'Maximum entry age': 'अधिकतम प्रवेश आयु', 'Minimum maturity age': 'न्यूनतम परिपक्वता आयु', 'Maximum maturity age': 'अधिकतम परिपक्वता आयु',
+  'Minimum policy term': 'न्यूनतम पॉलिसी अवधि', 'Maximum policy term': 'अधिकतम पॉलिसी अवधि', 'Minimum basic sum assured': 'न्यूनतम मूल बीमित राशि',
+  'Maximum basic sum assured': 'अधिकतम मूल बीमित राशि', 'No limit stated': 'कोई सीमा नहीं बताई गई',
+  'Non-Linked other than Pure risk and pension': 'प्योर रिस्क और पेंशन को छोड़कर नॉन-लिंक्ड',
+  'Higher of basic sum assured or 7 × annualized premium': 'मूल बीमित राशि या वार्षिक प्रीमियम का 7 गुना — जो अधिक हो',
+  'Basic sum assured': 'मूल बीमित राशि',
+  'Check the official policy document for this version.': 'इस संस्करण के लिए आधिकारिक पॉलिसी दस्तावेज़ देखें।',
+  'Product type': 'उत्पाद का प्रकार', 'Free-look period': 'फ्री-लुक अवधि', 'Grace period': 'ग्रेस अवधि', 'Death cover basis': 'मृत्यु कवर का आधार',
+  'Maturity base': 'परिपक्वता लाभ का आधार', 'Death benefit floor': 'मृत्यु लाभ की न्यूनतम सीमा', 'Suicide exclusion window': 'आत्महत्या अपवाद अवधि',
+  'Guaranteed surrender value': 'गारंटीकृत समर्पण मूल्य', 'Maturity conditions': 'परिपक्वता की शर्तें', 'Minimum entry age': 'न्यूनतम प्रवेश आयु',
+  'Maximum entry age': 'अधिकतम प्रवेश आयु', 'Minimum maturity age': 'न्यूनतम परिपक्वता आयु', 'Maximum maturity age': 'अधिकतम परिपक्वता आयु',
+  'Minimum policy term': 'न्यूनतम पॉलिसी अवधि', 'Maximum policy term': 'अधिकतम पॉलिसी अवधि', 'Minimum basic sum assured': 'न्यूनतम मूल बीमित राशि',
+  'Maximum basic sum assured': 'अधिकतम मूल बीमित राशि', 'Paying term': 'प्रीमियम भुगतान अवधि', 'Premium payment term': 'प्रीमियम भुगतान अवधि',
+  'No limit stated': 'कोई सीमा नहीं बताई गई', 'Non-Linked other than Pure risk and pension': 'प्योर रिस्क और पेंशन को छोड़कर नॉन-लिंक्ड',
+  'Higher of basic sum assured or 7 × annualized premium': 'मूल बीमित राशि या वार्षिक प्रीमियम का 7 गुना — जो अधिक हो',
+  'Basic sum assured': 'मूल बीमित राशि', 'Open details': 'विवरण देखें',
+  'Endowment': 'बंदोबस्ती', 'Whole Life': 'संपूर्ण जीवन', 'Money Back': 'मनी बैक', 'Term Assurance': 'टर्म एश्योरेंस', 'Riders': 'राइडर',
+  'Pension': 'पेंशन', 'Unit Linked': 'यूनिट लिंक्ड', 'Health Insurance': 'स्वास्थ्य बीमा', 'Micro Insurance': 'सूक्ष्म बीमा', 'GIFT City': 'GIFT सिटी', 'Pension & Group': 'पेंशन और समूह',
+  'Endowment plans generally combine life cover with a benefit on survival to the end of the policy term, subject to the plan conditions.': 'बंदोबस्ती योजनाएँ आम तौर पर जीवन बीमा सुरक्षा और पॉलिसी अवधि पूरी होने पर मिलने वाले लाभ को जोड़ती हैं। लाभ योजना की शर्तों के अधीन हैं।',
+  'Whole life plans generally provide cover over a long duration. The policy document defines the cover end date and any other benefits.': 'संपूर्ण जीवन योजनाएँ आम तौर पर लंबी अवधि की सुरक्षा देती हैं। सुरक्षा की अंतिम तारीख और अन्य लाभ पॉलिसी दस्तावेज़ में दिए जाते हैं।',
+  'Money back plans generally provide scheduled survival benefits during the term, alongside life cover. The timing and amounts depend on the plan.': 'मनी बैक योजनाओं में जीवन सुरक्षा के साथ अवधि के दौरान तय समय पर लाभ मिल सकते हैं। समय और राशि योजना पर निर्भर करते हैं।',
+  'Term assurance primarily provides life cover for a specified period. Maturity and other benefits vary by plan and option.': 'टर्म एश्योरेंस मुख्य रूप से तय अवधि के लिए जीवन सुरक्षा देता है। परिपक्वता और अन्य लाभ योजना तथा विकल्प के अनुसार बदलते हैं।',
+  'Riders': 'राइडर',
+  'A rider adds specified cover to an eligible base policy. Availability, exclusions and limits depend on the rider and base policy.': 'राइडर पात्र मूल पॉलिसी में तय अतिरिक्त सुरक्षा जोड़ता है। उपलब्धता, अपवाद और सीमाएँ राइडर तथा मूल पॉलिसी पर निर्भर करती हैं।',
+  'Pension plans are designed around retirement income or an annuity. Accumulation and income options depend on the product.': 'पेंशन योजनाएँ सेवानिवृत्ति आय या वार्षिकी के लिए बनाई जाती हैं। जमा और आय के विकल्प उत्पाद पर निर्भर करते हैं।',
+  'Unit-linked plans combine insurance with units in investment funds. Fund values can fluctuate and charges apply.': 'यूनिट लिंक्ड योजनाएँ बीमा को निवेश फंड की यूनिटों से जोड़ती हैं। फंड का मूल्य घट-बढ़ सकता है और शुल्क लागू होते हैं।',
+  'Health plans provide benefits for specified insured events. Definitions, exclusions and payment conditions are set out in the policy.': 'स्वास्थ्य योजनाएँ तय बीमित घटनाओं के लिए लाभ देती हैं। परिभाषाएँ, अपवाद और भुगतान की शर्तें पॉलिसी में दी जाती हैं।',
+  'Micro insurance products offer smaller-scale cover. Benefits and eligibility vary by product.': 'सूक्ष्म बीमा उत्पाद कम राशि की सुरक्षा देते हैं। लाभ और पात्रता उत्पाद के अनुसार बदलते हैं।',
+  'GIFT City products have their own eligibility, currency and policy conditions. Consult the linked documents for the specific plan.': 'GIFT सिटी उत्पादों की पात्रता, मुद्रा और पॉलिसी शर्तें अलग हो सकती हैं। संबंधित योजना के दस्तावेज़ देखें।',
+  'Group and pension products cover different arrangements for members or retirement. Benefits depend on the scheme and applicable policy terms.': 'समूह और पेंशन उत्पाद सदस्यों या सेवानिवृत्ति के लिए अलग-अलग व्यवस्थाएँ देते हैं। लाभ योजना और लागू पॉलिसी शर्तों पर निर्भर करते हैं।',
+  'This version appears in LIC’s withdrawn-plan archive. Existing policy benefits depend on the policy document and issue date.': 'यह संस्करण LIC की बंद योजनाओं के अभिलेख में दिखाई देता है। मौजूदा पॉलिसी के लाभ दस्तावेज़ और जारी होने की तारीख पर निर्भर करते हैं।'
+};
+const schemeText = value => schemeLocale === 'hi' ? (schemeHindi[value] || value) : value;
+function preferredCalculatorPlans(rows) {
+  const byCode = new Map();
+  for (const code of calculatorPlanOrder) {
+    const matches = rows.filter(r => String(r.planNo || '').replace(/\D/g, '') === code);
+    matches.sort((a, b) => Number(b.status === 'Listed') - Number(a.status === 'Listed')
+      || String(b.selectedBrochure?.from || '').localeCompare(String(a.selectedBrochure?.from || ''))
+      || String(a.name || '').localeCompare(String(b.name || '')));
+    if (matches[0]) byCode.set(code, matches[0]);
+  }
+  return calculatorPlanOrder.map(code => byCode.get(code)).filter(Boolean);
+}
 function matchingSchemes() {
   const q = schemeSearch.trim().toLowerCase();
   return catalog.records.filter(r =>
@@ -651,17 +717,25 @@ function matchingSchemes() {
 }
 function schemeResults() {
   const rows = matchingSchemes();
-  const pages = Math.max(1, Math.ceil(rows.length / schemeSize));
+  const primary = schemeStatus === 'Withdrawn' ? [] : preferredCalculatorPlans(rows);
+  const primaryIds = new Set(primary.map(r => r.id));
+  const otherRows = rows.filter(r => !primaryIds.has(r.id)
+    && (schemeStatus === 'Withdrawn' || !calculatorPlanOrder.includes(String(r.planNo || '').replace(/\D/g, ''))));
+  const pages = Math.max(1, Math.ceil(otherRows.length / schemeSize));
   schemePage = Math.min(schemePage, pages);
-  const visible = rows.slice((schemePage - 1) * schemeSize, schemePage * schemeSize);
-  return `<div class="catalog-count">${rows.length} policy version${rows.length === 1 ? '' : 's'}</div>
-    ${visible.length ? `<div class="scheme-grid">${visible.map(r => `<button class="scheme-card" data-scheme="${esc(r.id)}">
-      <span class="scheme-meta"><span class="category-tag">${esc(r.category)}</span>${r.status === 'Withdrawn' ? '<span class="status wait">Withdrawn</span>' : ''}</span>
+  const visible = otherRows.slice((schemePage - 1) * schemeSize, schemePage * schemeSize);
+  const cards = list => `<div class="scheme-grid">${list.map(r => `<button class="scheme-card" data-scheme="${esc(r.id)}">
+      <span class="scheme-meta"><span class="category-tag">${esc(schemeText(r.category))}</span>${r.status === 'Withdrawn' ? `<span class="status wait">${schemeText('Withdrawn')}</span>` : ''}</span>
       <strong>${esc(r.name)}</strong><span class="scheme-id">${r.planNo ? 'Plan ' + esc(r.planNo) + ' · ' : ''}${esc(r.uin)}</span>
-      <span class="scheme-card-foot">${esc(r.detailState)} ${icon('arrow')}</span>
-    </button>`).join('')}</div>` : '<div class="panel empty">No matching policy schemes found.</div>'}
-    ${pages > 1 ? `<div class="pagination"><button class="secondary" data-action="scheme-prev" ${schemePage === 1 ? 'disabled' : ''}>Previous</button>
-      <span>Page ${schemePage} of ${pages}</span><button class="secondary" data-action="scheme-next" ${schemePage === pages ? 'disabled' : ''}>Next</button></div>` : ''}`;
+      <span class="scheme-card-foot">${schemeText('Open details')} ${icon('arrow')}</span>
+    </button>`).join('')}</div>`;
+  const total = primary.length + otherRows.length;
+  return `<div class="catalog-count">${total} ${schemeText(total === 1 ? 'policy version' : 'policy versions')}</div>
+    ${primary.length ? `<section class="scheme-section"><div class="scheme-section-head"><div><h2>${schemeText('Premium calculator plans')}</h2><p class="detail-copy">${schemeLocale === 'hi' ? 'ये आठ योजनाएँ प्रीमियम कैलकुलेटर में उपलब्ध हैं।' : 'These eight plans are available in the Premium calculator.'}</p></div><span class="category-tag">${primary.length}/8</span></div>${cards(primary)}</section>` : ''}
+    ${visible.length ? `<section class="scheme-section"><h2>${schemeText('Other LIC policies')}</h2>${cards(visible)}</section>` : ''}
+    ${!primary.length && !visible.length ? `<div class="panel empty">${schemeText('No matching policy schemes found.')}</div>` : ''}
+    ${pages > 1 ? `<div class="pagination"><button class="secondary" data-action="scheme-prev" ${schemePage === 1 ? 'disabled' : ''}>${schemeText('Previous')}</button>
+      <span>${schemeText('Page')} ${schemePage} ${schemeText('of')} ${pages}</span><button class="secondary" data-action="scheme-next" ${schemePage === pages ? 'disabled' : ''}>${schemeText('Next')}</button></div>` : ''}`;
 }
 function compareMatches() {
   const q = compareQuery.trim().toLowerCase();
@@ -806,20 +880,21 @@ function advisorPage() {
       </section></div>`;
 }
 function schemesPage() {
+  document.documentElement.lang = schemeLocale;
   const sync = catalog.sync || {};
   const progress = catalog.brochureProgress;
   const syncText = sync.running ? (sync.total ? `Refreshing details ${sync.done}/${sync.total}` : 'Reading LIC plan lists…')
     : catalog.syncedAt ? (state.cloud ? 'Latest source check ' : 'Last refreshed ') + dateLabel(catalog.syncedAt) : 'Catalog has not been refreshed yet';
-  return heading('Policy schemes', 'Explore LIC plans, benefits and official policy documents.',
-      '<button class="secondary" data-page="compare">Compare plans</button>' + (state.cloud ? '<span class="category-tag">Scheduled updates</span>' : `<button class="primary" data-action="sync-schemes" ${sync.running ? 'disabled' : ''}>${icon('refresh')}${sync.running ? 'Refreshing…' : 'Refresh from LIC'}</button>`))
+  return heading(schemeText('Policy schemes'), schemeText('Explore LIC plans, benefits and official policy documents.'),
+      `<button class="secondary scheme-language" type="button" data-action="scheme-language" aria-label="${schemeLocale === 'en' ? 'हिंदी में देखें' : 'View in English'}">${schemeLocale === 'en' ? 'हिंदी' : 'English'}</button><button class="secondary" data-page="compare">${schemeText('Compare plans')}</button>` + (state.cloud ? `<span class="category-tag">${schemeText('Scheduled updates')}</span>` : `<button class="primary" data-action="sync-schemes" ${sync.running ? 'disabled' : ''}>${icon('refresh')}${sync.running ? schemeText('Refreshing…') : schemeText('Refresh from LIC')}</button>`))
     + `<div class="catalog-banner"><div class="integration-badge">${icon('book')}</div>
-      <div><strong>LIC policy reference library</strong><p>${esc(syncText)} · <a href="https://licindia.in/insurance-plan" target="_blank" rel="noopener noreferrer">Official LIC source</a></p></div></div>
+      <div><strong>${schemeText('LIC policy reference library')}</strong><p>${esc(syncText)} · <a href="https://licindia.in/insurance-plan" target="_blank" rel="noopener noreferrer">${schemeLocale === 'hi' ? 'LIC का आधिकारिक स्रोत' : 'Official LIC source'}</a></p></div></div>
     ${progress ? `<p class="detail-copy">Brochure processing · ${Number(progress.checked)} of ${Number(progress.total)} source-linked plans checked · ${Number(progress.extracted)} with extracted brochure data. Scheduled checks continue automatically.</p>` : ''}
       ${sync.error ? `<p class="catalog-warning">Refresh failed. Existing records were retained. ${esc(sync.error)}</p>` : ''}
       ${catalog.warnings?.length ? `<p class="catalog-warning">${catalog.warnings.length} ${state.cloud ? 'source or document' : 'document'} refresh warnings. Check the official source when details are missing.</p>` : ''}
-      <div class="toolbar scheme-toolbar"><input id="scheme-search" value="${esc(schemeSearch)}" placeholder="Search plan name, number or UIN" aria-label="Search policy schemes">
-      <select id="scheme-category" aria-label="Policy category"><option>All categories</option>${schemeCategories.map(c => `<option ${schemeCategory === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <select id="scheme-status" aria-label="Plan status">${['Listed', 'Withdrawn', 'All'].map(s => `<option ${schemeStatus === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div class="toolbar scheme-toolbar"><input id="scheme-search" value="${esc(schemeSearch)}" placeholder="${schemeText('Search plan name, number or UIN')}" aria-label="${schemeText('Search plan name, number or UIN')}">
+      <select id="scheme-category" aria-label="${schemeText('Policy category')}"><option value="All categories">${schemeText('All categories')}</option>${schemeCategories.map(c => `<option value="${esc(c)}" ${schemeCategory === c ? 'selected' : ''}>${esc(schemeText(c))}</option>`).join('')}</select>
+      <select id="scheme-status" aria-label="${schemeText('Plan status')}">${['Listed', 'Withdrawn', 'All'].map(s => `<option value="${s}" ${schemeStatus === s ? 'selected' : ''}>${schemeText(s)}</option>`).join('')}</select></div>
       <div id="scheme-results">${schemeResults()}</div>`;
 }
 function brochureData(r) {
@@ -843,32 +918,33 @@ function openScheme(id) {
   const r = catalog.records.find(x => x.id === id);
   if (!r) return;
   selectedId = null; if (overlay.hidden) lastFocus = document.activeElement;
-  document.querySelector('.drawer-head > span').textContent = 'POLICY SCHEME DETAILS';
+  document.querySelector('.drawer-head > span').textContent = schemeText('POLICY SCHEME DETAILS');
   document.querySelector('#drawer-content').innerHTML = `<div class="drawer-person"><span class="stat-icon purple">${icon('book')}</span>
-    <span class="category-tag">${esc(r.category)}</span></div><h2 id="drawer-title">${esc(r.name)}</h2>
-    <button class="primary scheme-link" data-calc-scheme="${esc(r.id)}">${icon('calculator')}Calculate premium</button>
-    <button class="secondary scheme-link" data-compare-add="${esc(r.id)}">Compare plan</button>
+    <span class="category-tag">${esc(schemeText(r.category))}</span></div><h2 id="drawer-title">${esc(r.name)}</h2>
+    <button class="primary scheme-link" data-calc-scheme="${esc(r.id)}">${icon('calculator')}${schemeText('Calculate premium')}</button>
+    <button class="secondary scheme-link" data-compare-add="${esc(r.id)}">${schemeText('Compare plan')}</button>
     ${r.planNo && ['Unit Linked','Pension','Health Insurance'].includes(r.category) ? `<button class="secondary scheme-link" data-nav-plan="${esc(r.planNo)}">${icon('trend')}View fund NAV</button>` : ''}
-    <dl class="detail-list"><div><dt>Plan number</dt><dd>${esc(r.planNo || 'Not listed')}</dd></div>
-    <div><dt>UIN</dt><dd>${esc(r.uin || 'Not listed')}</dd></div><div><dt>Listing status</dt><dd>${esc(r.status)}</dd></div>
-    ${r.archive ? `<div><dt>Archive</dt><dd>${esc(r.archive)}</dd></div>` : ''}</dl>
-    ${catalog.warnings?.some(w => w.startsWith(r.id + ':')) ? '<p class="catalog-warning">Some details could not be refreshed. Check the official listing and documents.</p>' : ''}
-    <h3>How it works</h3><p class="detail-copy">${esc(r.status === 'Withdrawn' ? explanations.Withdrawn : explanations[r.category] || 'Check the official policy document for this version.')}</p>
-    <h3>Key policy facts</h3>
-    ${r.facts.length ? `<dl class="detail-list">${r.facts.map(f => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>`
-      : '<p class="detail-copy">Structured facts are unavailable for this version. Review the official documents below.</p>'}
-    ${r.factSource ? `<a class="drawer-link" href="${esc(r.factSource)}" target="_blank" rel="noopener noreferrer">Source for extracted facts</a>` : ''}
-    ${r.eligibilityFacts?.length ? `<h3>Eligibility and limits</h3>
-      <dl class="detail-list">${r.eligibilityFacts.map(f => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>
-      <p class="detail-copy">Limits may vary by plan option. Check the brochure for the full conditions.</p>
-      <a class="drawer-link" href="${esc(r.eligibilitySource)}" target="_blank" rel="noopener noreferrer">Source for eligibility</a>` : ''}
+    <dl class="detail-list"><div><dt>${schemeText('Plan number')}</dt><dd>${esc(r.planNo || schemeText('Not listed'))}</dd></div>
+    <div><dt>UIN</dt><dd>${esc(r.uin || schemeText('Not listed'))}</dd></div><div><dt>${schemeText('Listing status')}</dt><dd>${esc(schemeText(r.status))}</dd></div>
+    ${r.archive ? `<div><dt>${schemeText('Archive')}</dt><dd>${esc(r.archive)}</dd></div>` : ''}</dl>
+    ${catalog.warnings?.some(w => w.startsWith(r.id + ':')) ? `<p class="catalog-warning">${schemeText('Some details could not be refreshed. Check the official listing and documents.')}</p>` : ''}
+    <h3>${schemeText('How it works')}</h3><p class="detail-copy">${esc(schemeText(r.status === 'Withdrawn' ? explanations.Withdrawn : explanations[r.category] || 'Check the official policy document for this version.'))}</p>
+    <h3>${schemeText('Key policy facts')}</h3>
+    ${r.facts.length ? `<dl class="detail-list">${r.facts.map(f => `<div><dt>${esc(schemeText(f.label))}</dt><dd>${esc(schemeText(f.value))}</dd></div>`).join('')}</dl>`
+      : `<p class="detail-copy">${schemeText('Structured facts are unavailable for this version. Review the official documents below.')}</p>`}
+    ${r.factSource ? `<a class="drawer-link" href="${esc(r.factSource)}" target="_blank" rel="noopener noreferrer">${schemeText('Source for extracted facts')}</a>` : ''}
+    ${r.eligibilityFacts?.length ? `<h3>${schemeText('Eligibility and limits')}</h3>
+      <dl class="detail-list">${r.eligibilityFacts.map(f => `<div><dt>${esc(schemeText(f.label))}</dt><dd>${esc(schemeText(f.value))}</dd></div>`).join('')}</dl>
+      <p class="detail-copy">${schemeText('Limits may vary by plan option. Check the brochure for the full conditions.')}</p>
+      <a class="drawer-link" href="${esc(r.eligibilitySource)}" target="_blank" rel="noopener noreferrer">${schemeText('Source for eligibility')}</a>` : ''}
     ${brochureData(r)}
-    <h3>Official documents</h3>
-    ${r.documents.length ? `<ul class="document-list">${r.documents.map(d => `<li><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.label)}</a></li>`).join('')}</ul>` : '<p class="detail-copy">No document links were extracted.</p>'}
-    <a class="drawer-link" href="${esc(r.productUrl || r.listUrl)}" target="_blank" rel="noopener noreferrer">Open LIC listing</a>
-    ${r.archiveUrl ? `<a class="drawer-link" href="${esc(r.archiveUrl)}" target="_blank" rel="noopener noreferrer">Open withdrawal archive</a>` : ''}
-    ${state.cloud ? `<button class="secondary" data-action="scheme-history" data-id="${esc(r.id)}">View change history</button><div id="scheme-history"></div>` : ''}
-    <p class="detail-copy">Benefits and eligibility depend on the applicable policy version. Confirm terms in the official document.</p>`;
+    <h3>${schemeLocale === 'hi' ? 'आधिकारिक दस्तावेज़' : 'Official documents'}</h3>
+    ${r.documents.length ? `<ul class="document-list">${r.documents.map(d => `<li><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.label)}</a></li>`).join('')}</ul>` : `<p class="detail-copy">${schemeText('No document links were extracted.')}</p>`}
+    <a class="drawer-link" href="${esc(r.productUrl || r.listUrl)}" target="_blank" rel="noopener noreferrer">${schemeText('Open LIC listing')}</a>
+    ${r.archiveUrl ? `<a class="drawer-link" href="${esc(r.archiveUrl)}" target="_blank" rel="noopener noreferrer">${schemeText('Open withdrawal archive')}</a>` : ''}
+    ${state.cloud ? `<button class="secondary" data-action="scheme-history" data-id="${esc(r.id)}">${schemeText('View change history')}</button><div id="scheme-history"></div>` : ''}
+    <p class="detail-copy">${schemeText('Benefits and eligibility depend on the applicable policy version. Confirm terms in the official document.')}</p>
+    ${schemeLocale === 'hi' ? '<p class="detail-copy">LIC के योजना नाम, निकाले गए पॉलिसी तथ्य और दस्तावेज़ शीर्षक मूल स्रोत के अनुसार दिखाए जाते हैं। अंतिम शर्तों की पुष्टि आधिकारिक LIC दस्तावेज़ से करें।</p>' : ''}`;
   overlay.hidden = false; document.querySelector('#close-drawer').focus();
 }
 async function refreshCatalog() {
@@ -1208,6 +1284,13 @@ document.addEventListener('click', async e => {
   if (action === 'sync-schemes') {
     try { await api('/api/schemes/sync', {}); await refreshCatalog(); toast('LIC catalog refresh started.'); }
     catch (err) { toast(err.message); }
+  }
+  if (action === 'scheme-language') {
+    schemeLocale = schemeLocale === 'en' ? 'hi' : 'en';
+    localStorage.setItem('policymitra-policy-locale', schemeLocale);
+    document.documentElement.lang = schemeLocale;
+    render();
+    return;
   }
   if (action === 'scheme-history') {
     const button = e.target.closest('[data-action]');
