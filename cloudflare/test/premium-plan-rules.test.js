@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { premiumPlanRules, providerRiderFieldMatches, validatePremiumInputs } from '../../public/premium-plan-rules.js';
+import { extractProviderRiderInputs, premiumPlanRules, providerRiderFieldMatches, validatePremiumInputs } from '../../public/premium-plan-rules.js';
 
 const validInput = (planCode, overrides = {}) => ({
   planCode, age: 30, sumAssured: 500000, term: null, calculatorPeriod: null, proposerAge: null,
@@ -55,9 +55,36 @@ test('recognizes canonical provider rider field names including Plan 714 adbd', 
   assert.equal(providerRiderFieldMatches('adbd', 'adbd'), true);
   assert.equal(providerRiderFieldMatches('adbd', 'accident_benefit', 'Accidental death and disability'), true);
   assert.equal(providerRiderFieldMatches('term', 'term_rider'), true);
+  assert.equal(providerRiderFieldMatches('term', 'termrider', 'Term Rider', 'termrider'), true);
   assert.equal(providerRiderFieldMatches('term', 'rider_term_option'), true);
   assert.equal(providerRiderFieldMatches('term', '', 'Term Rider'), true);
   assert.equal(providerRiderFieldMatches('term', 'option2', 'Term Rider'), true);
   assert.equal(providerRiderFieldMatches('pwb', 'premium_waiver'), true);
   assert.equal(providerRiderFieldMatches('adbd', 'age', 'Entry age'), false);
+});
+
+test('matches the actual provider checkbox names for every plan and supported rider', () => {
+  const providerRiders = {
+    '714': ['adbd', 'termrider', 'pwb'], '715': ['adbd', 'termrider'],
+    '720': ['adbd', 'termrider'], '721': ['adbd', 'termrider'],
+    '733': ['adbd', 'termrider'], '736': ['adbd', 'termrider', 'pwb'],
+    '745': ['adbd', 'termrider', 'pwb'], '883': ['adbd', 'termrider']
+  };
+  const riderKey = { adbd: 'adbd', termrider: 'term', pwb: 'pwb' };
+  for (const [plan, names] of Object.entries(providerRiders)) {
+    assert.deepEqual(names.map(name => providerRiderFieldMatches(riderKey[name], name, name, name)), names.map(() => true), 'Plan ' + plan);
+  }
+});
+
+test('extracts provider checkbox name, id, value and label despite attribute order', () => {
+  const html = '<input class="form-check-input" type="checkbox" name="adbd" value="1" id="adbd">'
+    + '<label class="form-check-label" for="adbd">AD &amp; DB Rider</label>'
+    + '<label><input value="1" id="termrider" name="termrider" type="checkbox">Term Rider</label>'
+    + '<input type=checkbox name=pwb id=pwb value=1><label for=pwb>PWB Rider</label>';
+  const fields = extractProviderRiderInputs(html);
+  assert.deepEqual(fields.map(({ name, id, value, label }) => ({ name, id, value, label: label.trim() })), [
+    { name: 'adbd', id: 'adbd', value: '1', label: 'AD & DB Rider' },
+    { name: 'termrider', id: 'termrider', value: '1', label: 'Term Rider' },
+    { name: 'pwb', id: 'pwb', value: '1', label: 'PWB Rider' }
+  ]);
 });
