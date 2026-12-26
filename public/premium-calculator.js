@@ -22,23 +22,25 @@ export function selectCalculatorScheme(scheme) {
   return true;
 }
 
+export function premiumPlanDetails(estimate) {
+  return [
+    ['Sum Assured', money(estimate.sumAssured)], ['Age', esc(estimate.age) + ' Years'],
+    ['Policy Term', estimate.term ? esc(estimate.term) + ' Years' : null],
+    ...(estimate.payTerm != null && estimate.payTerm !== estimate.term ? [['Premium Paying Term', esc(estimate.payTerm) + ' Years']] : []),
+    ...(estimate.calculatorPeriod != null ? [['Guaranteed Addition Period', esc(estimate.calculatorPeriod) + ' Years']] : []),
+    ['AD & DB Rider', estimate.ridersIncluded?.addb ? 'Yes' : 'No'],
+    ['Term Rider', estimate.ridersIncluded?.term || estimate.isTermRider ? 'Yes' : 'No'],
+    ['PWB Rider', estimate.ridersIncluded?.pwb ? 'Yes' : 'No']
+  ].filter(([, value]) => value != null);
+}
+
 function estimateHtml(estimate) {
   const modes = [
     ['Yearly', estimate.yearlyPremium], ['Half-yearly', estimate.halfYearlyPremium],
     ['Quarterly', estimate.quarterlyPremium], ['Monthly', estimate.monthlyPremium],
     ['Single payment', estimate.singlePremium]
   ].filter(([, amount]) => amount != null);
-  const planDetails = [
-    ['Sum assured', money(estimate.sumAssured)], ['Age', esc(estimate.age) + ' years'],
-    ['Policy term', estimate.term ? esc(estimate.term) + ' years' : '—'],
-    ['Premium-paying term', estimate.payTerm ? esc(estimate.payTerm) + ' years' : '—'],
-    ['Guaranteed-addition period', estimate.calculatorPeriod ? esc(estimate.calculatorPeriod) + ' years' : '—'],
-    ['Proposer age', estimate.proposerAge != null ? esc(estimate.proposerAge) + ' years' : 'Not supplied'],
-    ['AD & DB Rider', estimate.ridersIncluded?.addb ? 'Yes' : 'No'],
-    ['Term Rider', estimate.ridersIncluded?.term || estimate.isTermRider ? 'Yes' : 'No'],
-    ['PWB Rider', estimate.ridersIncluded?.pwb ? 'Yes' : 'No'],
-    ['Death sum assured', estimate.deathSumAssured != null ? money(estimate.deathSumAssured) : null]
-  ].filter(([, value]) => value != null);
+  const planDetails = premiumPlanDetails(estimate);
   const maturityDetails = [
     ['Total paid premium', estimate.totalPaidPremium], ['Basic sum assured', estimate.sumAssured],
     ['Bonus (approx)', estimate.bonusAmount], ['FAB (approx)', estimate.fabAmount],
