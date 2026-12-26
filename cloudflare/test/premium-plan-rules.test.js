@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractProviderRiderInputs, premiumPlanRules, providerRiderFieldMatches, validatePremiumInputs } from '../../public/premium-plan-rules.js';
+import { premiumPlanDetails } from '../../public/premium-calculator.js';
 
 const validInput = (planCode, overrides = {}) => ({
   planCode, age: 30, sumAssured: 500000, term: null, calculatorPeriod: null, proposerAge: null,
@@ -86,5 +87,15 @@ test('extracts provider checkbox name, id, value and label despite attribute ord
     { name: 'adbd', id: 'adbd', value: '1', label: 'AD & DB Rider' },
     { name: 'termrider', id: 'termrider', value: '1', label: 'Term Rider' },
     { name: 'pwb', id: 'pwb', value: '1', label: 'PWB Rider' }
+  ]);
+});
+
+test('premium result plan details mirror provider fields and omit absent or duplicate details', () => {
+  const rows = premiumPlanDetails({ sumAssured: 500000, age: 25, term: 25, payTerm: 25, calculatorPeriod: null,
+    proposerAge: 18, deathSumAssured: 500000,
+    ridersIncluded: { addb: true, term: true, pwb: false } });
+  assert.deepEqual(rows, [
+    ['Sum Assured', '₹5,00,000'], ['Age', '25 Years'], ['Policy Term', '25 Years'],
+    ['AD & DB Rider', 'Yes'], ['Term Rider', 'Yes'], ['PWB Rider', 'No']
   ]);
 });
