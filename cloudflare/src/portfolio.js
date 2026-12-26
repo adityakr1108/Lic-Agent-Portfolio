@@ -397,8 +397,9 @@ export async function portfolioRoute(request, env, agent) {
   }
   if (path === '/api/portfolio/activity' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(10000000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
-    const sort = new Set(['oldest', 'name-asc', 'name-desc', 'premium-asc', 'premium-desc', 'due-asc', 'due-desc', 'plan-asc', 'plan-desc']).has(url.searchParams.get('sort'))
-      ? url.searchParams.get('sort') : 'newest';
+    const requestedSort = url.searchParams.get('sort');
+    const sort = new Set(['newest', 'oldest', 'name-asc', 'name-desc', 'premium-asc', 'premium-desc', 'due-asc', 'due-desc', 'plan-asc', 'plan-desc']).has(requestedSort)
+      ? requestedSort : 'due-desc';
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
@@ -552,7 +553,9 @@ export async function portfolioRoute(request, env, agent) {
       entries.sort((a, b) => comparePremium(a.fields.paidAmount ?? a.fields.premiumAmount, b.fields.paidAmount ?? b.fields.premiumAmount, direction) || b.receivedAt - a.receivedAt);
     } else if (sort === 'due-asc' || sort === 'due-desc') {
       const direction = sort === 'due-asc' ? 1 : -1;
-      entries.sort((a, b) => missingLast(dateValue(a.fields.reportDueDate || a.fields.dueDate || a.fields.dueMonth), dateValue(b.fields.reportDueDate || b.fields.dueDate || b.fields.dueMonth), direction) || b.receivedAt - a.receivedAt);
+      const due = new Map(entries.map(entry => [entry.id,
+        dateValue(entry.fields.reportDueDate || entry.fields.dueDate || entry.fields.dueMonth)]));
+      entries.sort((a, b) => missingLast(due.get(a.id), due.get(b.id), direction) || b.receivedAt - a.receivedAt || b.id.localeCompare(a.id));
     } else if (sort === 'plan-asc' || sort === 'plan-desc') {
       const direction = sort === 'plan-asc' ? 1 : -1;
       entries.sort((a, b) => compareText(a.fields.planName || a.fields.planTerm, b.fields.planName || b.fields.planTerm, direction) || b.receivedAt - a.receivedAt);

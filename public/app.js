@@ -69,7 +69,7 @@ let navData = { rows: [], dates: [], more: false };
 let navQuery = '', navDate = '', navOffset = 0, navLoadId = 0, navHistoryId = 0, navTimer;
 let portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
 let portfolioLoadId = 0;
-let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'newest', portfolioSearchTimer;
+let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let portfolioLoadingPage = null;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -381,10 +381,10 @@ function payments() {
 }
 function commissionActivity(rows) {
   const activitySortOptions = [
+    ['due-desc', 'Due date · Latest first'], ['due-asc', 'Due date · Soonest first'],
     ['newest', 'Recently added'], ['oldest', 'Oldest added'],
     ['name-asc', 'Client name · A to Z'], ['name-desc', 'Client name · Z to A'],
     ['premium-asc', 'Premium · Low to high (adjustments last)'], ['premium-desc', 'Premium · High to low (adjustments last)'],
-    ['due-asc', 'Due date · Soonest first'], ['due-desc', 'Due date · Latest first'],
     ['plan-asc', 'Plan · A to Z'], ['plan-desc', 'Plan · Z to A']
   ];
   const value = v => v == null || v === '' ? '—' : esc(v);
@@ -926,6 +926,24 @@ function advisorSearchEvidence(answer) {
     ? '<details class="advisor-more-plans"><summary>Live LIC sources (' + links.length + ')</summary><ul class="advisor-evidence-links">' + links.map(link => '<li>' + link + '</li>').join('') + '</ul></details>'
     : '<p class="advisor-source-status">Source used · Saved LIC catalog' + esc(reason) + '</p>';
 }
+function advisorRecommendationEvidence(plan) {
+  if (!plan) return '';
+  const brochure = licSourceLink(plan.brochure, 'Open the LIC sales brochure');
+  const knownPlan = catalog.records.find(record => record.id === plan.id);
+  const facts = (plan.facts || []).map(fact => {
+    const source = licSourceLink(fact.source, fact.page ? 'LIC · Page ' + fact.page : 'LIC source', fact.page);
+    return source ? '<div><dt>' + esc(fact.label) + '</dt><dd>' + esc(fact.value) + '</dd><dd>' + source + '</dd></div>' : '';
+  }).filter(Boolean);
+  if (!facts.length && !brochure && !knownPlan) return '';
+  const edition = plan.brochureEdition;
+  const dates = edition?.from && (edition.to ? edition.from + ' to ' + edition.to : edition.from + ' onwards');
+  const guide = knownPlan ? '<button type="button" class="secondary" data-scheme="' + esc(knownPlan.id) + '">' + icon('book') + 'View policy details</button>' : '';
+  return '<section class="advisor-review-section advisor-plan-evidence"><h3>' + icon('book') + 'LIC facts for ' + esc(plan.name) + '</h3>'
+    + (edition?.applicability === 'historical' ? '<p class="catalog-warning">Historical brochure. Check which edition applies.</p>' : '')
+    + (dates ? '<p class="advisor-source-status">Selected brochure · ' + esc(dates) + '</p>' : '')
+    + (facts.length ? '<dl>' + facts.join('') + '</dl>' : '')
+    + '<div class="advisor-plan-actions">' + guide + brochure + '</div></section>';
+}
 function clearAdvisorAnswer() {
   const needsUpdate = advisorAnswer || advisorError;
   advisorError = '';
@@ -944,7 +962,7 @@ function advisorResult() {
   if (advisorError) return advisorStatus('Review unavailable', 'See the message below the form and try again.');
   if (!advisorAnswer) return advisorStatus('Ready to review', 'Enter the client’s age and goal to see the best fit, trade-offs and LIC sources.');
   return advisorReviewSections(advisorAnswer.answer)
-    + '<div class="advisor-evidence">' + advisorPlanCards(advisorAnswer.plans || [])
+    + '<div class="advisor-evidence">' + advisorRecommendationEvidence(advisorAnswer.recommendedPlan) + advisorPlanCards(advisorAnswer.plans || [])
     + advisorSearchEvidence(advisorAnswer) + advisorNeedsSummary(advisorAnswer.needs) + '</div>';
 }
 function advisorPage() {

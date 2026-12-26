@@ -547,6 +547,13 @@ tbody tr:hover { background: #f2f9f7; }
 .advisor-review-section > h3 .icon { color: var(--page-accent); }
 .advisor-review-section > h3 svg { width: 17px; height: 17px; }
 .advisor-review-best .advisor-answer { font-size: 16px; }
+.advisor-plan-evidence { background: #f4f9f8; border-color: #d5e6e2; }
+.advisor-plan-evidence dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; margin: 9px 0; }
+.advisor-plan-evidence dl > div { min-width: 0; padding: 8px; border-radius: 8px; background: #fff; overflow-wrap: anywhere; }
+.advisor-plan-evidence dt, .advisor-plan-evidence dd a { font-size: 12px; }
+.advisor-plan-evidence dt { color: var(--muted); }
+.advisor-plan-evidence dd { margin: 3px 0 0; font-size: 13px; }
+.advisor-plan-evidence .advisor-plan-actions { align-items: center; margin-top: 9px; font-size: 13px; }
 .advisor-answer { display: grid; gap: 8px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .advisor-answer h3 { margin: 8px 0 0; padding: 11px 13px; border-left: 3px solid #0b8178; border-radius: 0 9px 9px 0; background: #f0f7f6; color: var(--ink); font-size: 16px; }
 .advisor-answer p { margin: 0; }
