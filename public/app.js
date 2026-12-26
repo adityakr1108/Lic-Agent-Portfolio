@@ -29,6 +29,8 @@ const icon = name => `<span class="icon" aria-hidden="true"><svg viewBox="0 0 24
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const dateLabel = d => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const workspaceDateTime = value => new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+const snapshotDate = value => new Date(value).toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: 'UTC' });
 const monthLabel = d => d.toLocaleDateString('en-IN', { month: 'short' });
 const initials = name => name.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join('');
 const palette = ['#eae5ff:#6551bf', '#dff3ef:#267b69', '#ffeadc:#a75b2a', '#e2edff:#426ca9', '#fbe1ed:#a84b76'];
@@ -71,6 +73,7 @@ let portfolio = { summary: null, clients: [], drafts: [], settings: null, histor
 let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let portfolioLoadingPage = null;
+let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
 let authMode = 'signin';
@@ -495,26 +498,20 @@ function customers() {
       <td>${person(name)}</td><td>${esc(rows[0].policy)}</td><td>${rows.length}</td><td>${dateLabel(rows[0].date)}</td><td class="row-arrow">${icon('chevron')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No customers found.</div>'}</section>`;
 }
 function gmailPage() {
-  if (state.cloud) return heading('Profile & settings', 'Manage your account, Gmail connection and privacy preferences.')
-    + '<div class="profile-layout"><section class="panel profile-hero"><div class="profile-identity"><div class="avatar">' + esc(initials(state.registered || 'LIC Employee')) + '</div><div><span class="profile-eyebrow">EMPLOYEE WORKSPACE</span><h2>My profile</h2><p>' + esc(state.registered || 'Signed-in employee') + '</p></div></div>'
-    + '<div class="profile-hero-actions"><button class="secondary" data-action="guide-open">Quick start guide</button><button class="secondary" data-action="logout">Sign out</button></div></section>'
-    + '<section class="panel integration-panel"><div class="integration-badge">' + icon('mail') + '</div>'
-    + '<h2>' + (state.connected ? 'Gmail connected' : 'Connect your Gmail account') + '</h2>'
-    + '<p>Read-only access imports messages from automailer.sdc@licindia.com. Your account must be approved by the workspace administrator. <a href="/privacy.html" target="_blank" rel="noopener">Read the privacy notice</a>.</p>'
-    + (state.connected
-      ? '<p>Connected as <strong>' + esc(state.account) + '</strong></p>'
-        + '<p>Last sync: ' + (cloudGmail?.lastSync ? esc(new Date(cloudGmail.lastSync).toLocaleString()) : 'Waiting for first sync') + ' · ' + (cloudGmail?.pending || 0) + ' queued messages</p>'
-        + (cloudGmail?.scanning ? '<p>Scanning older messages.</p>' : '')
-        + (cloudGmail?.portfolioPending ? '<p>Processing ' + cloudGmail.portfolioPending + ' messages into the portfolio.</p>' : '')
-        + (cloudGmail?.unrecognized ? '<p class="catalog-warning">' + cloudGmail.unrecognized + ' messages had no recognized policy rows.</p>' : '')
-        + (cloudGmail?.error ? '<p class="catalog-warning">' + esc(cloudGmail.error) + '</p>' : '')
-        + '<p>Gmail sync also runs automatically every 3 days.</p>'
-        + '<div class="toolbar"><button class="primary" data-action="cloud-sync" ' + (busy || cloudGmail?.syncing ? 'disabled' : '') + '>' + icon('refresh') + (cloudGmail?.syncing ? 'Syncing Gmail…' : 'Sync Gmail') + '</button><button class="secondary" data-action="cloud-disconnect">Disconnect and delete imported data</button></div>'
-        + privacySettings() + syncHistory()
-      : state.configured
-        ? '<button class="primary" data-action="authorize">Authorize with Google</button>'
-        : '<p>Gmail is awaiting administrator configuration. See the Cloudflare deployment guide.</p>')
-    + '</section></div>';
+  if (state.cloud) {
+    const profileName = state.registered || 'Signed-in employee';
+    return heading('Profile & settings', 'Manage your account, Gmail imports and privacy preferences.')
+      + `<div class="profile-layout"><section class="panel profile-hero" aria-label="Account">
+        <div class="profile-identity"><div class="avatar" aria-hidden="true">${esc(initials(profileName))}</div>
+          <div><p>Workspace account</p><h2>${esc(profileName)}</h2></div></div>
+        <div class="profile-hero-actions"><button class="secondary" data-action="guide-open">${icon('book')}Quick start guide</button>
+          <button class="secondary" data-action="logout">Sign out</button></div></section>
+        <div class="profile-settings-grid">${gmailSettingsCard()}${state.connected ? privacySettings() : ''}</div>
+        ${state.connected ? syncHistory() + `<details id="profile-disconnect" class="panel profile-disconnect">
+          <summary>Disconnect Gmail</summary><div><p>This removes the Gmail connection and permanently deletes imported data for this account.</p>
+          <button class="secondary profile-delete" data-action="cloud-disconnect" ${privacySaving ? 'disabled' : ''}>Disconnect and delete imported data</button></div></details>` : ''}
+      </div>`;
+  }
   return heading('Gmail connection', 'Manage access to payment notification emails.')
     + `<section class="panel integration-panel"><div class="integration-badge">${icon('mail')}</div>
     <h2>${state.connected ? 'Gmail connected' : 'Connect your Gmail account'}</h2>
@@ -529,6 +526,27 @@ function gmailPage() {
       <li>Copy <code>.env.example</code> to <code>.env</code>, enter your client ID and secret, then restart the app.</li></ol>`}
     <p>Access is read-only. Imported details stay in server memory for this session. Review extracted information against the original email before relying on it.</p>
     </section>`;
+}
+function gmailSettingsCard() {
+  const syncing = busy || cloudGmail?.syncing || cloudGmail?.running;
+  return `<section class="panel profile-settings-card" aria-labelledby="gmail-settings-title">
+    <header class="settings-card-head"><span class="settings-mark">${icon('mail')}</span>
+      <div><h2 id="gmail-settings-title">Gmail imports</h2><p>Read-only access to eligible LIC report emails.</p></div>
+      <span class="status ${state.connected ? 'good' : 'wait'}">${state.connected ? 'Connected' : 'Not connected'}</span>
+    </header>
+    ${state.connected ? `<dl class="profile-sync-facts">
+      <div><dt>Connected inbox</dt><dd>${esc(state.account || cloudGmail?.account || '—')}</dd></div>
+      <div><dt>Last sync</dt><dd>${cloudGmail?.lastSync ? esc(workspaceDateTime(cloudGmail.lastSync)) : cloudGmail ? 'Waiting for first sync' : 'Checking…'}</dd></div>
+      <div><dt>Queued emails</dt><dd>${esc(cloudGmail?.pending ?? '—')}</dd></div></dl>
+      ${cloudGmail?.scanning ? '<p class="profile-sync-note">Scanning older emails.</p>' : ''}
+      ${cloudGmail?.portfolioPending ? `<p class="profile-sync-note">${esc(cloudGmail.portfolioPending)} emails are being processed into the portfolio.</p>` : ''}
+      ${cloudGmail?.unrecognized ? `<p class="catalog-warning">${esc(cloudGmail.unrecognized)} emails had no recognized policy rows.</p>` : ''}
+      ${cloudGmail?.error ? `<p class="catalog-warning">${esc(cloudGmail.error)}</p>` : ''}
+      <div class="settings-card-actions"><button class="primary" data-action="cloud-sync" ${syncing ? 'disabled' : ''}>${icon('refresh')}${syncing ? 'Syncing Gmail…' : 'Sync Gmail'}</button>
+        <span>Automatic sync every 3 days</span></div>`
+    : `<p>Connect an approved inbox to import reports from <strong>automailer.sdc@licindia.com</strong>.</p>
+      ${state.configured ? '<button class="primary" data-action="authorize">Connect Gmail</button>' : '<p>Ask your workspace administrator to finish the Gmail setup.</p>'}`}
+    <a class="settings-privacy-link" href="/privacy.html" target="_blank" rel="noopener">Read the privacy notice</a></section>`;
 }
 const portfolioFields = [
   ['clientName', 'Client name'], ['clientId', 'Client ID'], ['policyNumber', 'Policy number'],
@@ -546,20 +564,30 @@ function upcomingTable(rows) {
 }
 function privacySettings() {
   const s = portfolio.settings;
-  if (!s) return '';
-  return '<details class="settings-details"><summary>Privacy settings</summary><form id="privacy-settings">'
-    + '<p><label><input type="checkbox" name="contact" ' + (s.contactEnabled ? 'checked' : '') + '> Include explicitly labelled contact details in future drafts</label></p>'
-    + '<p><label><input type="checkbox" name="ocr" ' + (s.ocrEnabled ? 'checked' : '') + ' ' + (s.ocrAvailable ? '' : 'disabled') + '> Allow scanned PDFs to be sent to the configured private OCR service</label></p>'
-    + '<p>OCR is optional for scanned PDFs. ' + (s.ocrAvailable ? 'Only enable it if you approve this service for customer data.' : 'The private OCR service is not configured.') + '</p>'
-    + '<button class="secondary" type="submit">Save privacy settings</button></form></details>';
+  const draft = privacyDraft && privacyDraft.account === state.account ? privacyDraft : s;
+  return `<section class="panel profile-settings-card" aria-labelledby="privacy-title">
+    <header class="settings-card-head"><span class="settings-mark settings-mark-privacy">${icon('shield')}</span>
+      <div><h2 id="privacy-title">Privacy preferences</h2><p>Choose what future imports may include.</p></div></header>
+    ${s ? `<form id="privacy-settings"><fieldset ${privacySaving ? 'disabled' : ''}>
+      <label class="privacy-option"><input id="privacy-contact" type="checkbox" name="contact" ${draft?.contactEnabled ? 'checked' : ''}>
+        <span><strong>Contact details</strong><small>Include explicitly labelled contact information in future drafts.</small></span></label>
+      <label class="privacy-option"><input id="privacy-ocr" type="checkbox" name="ocr" ${draft?.ocrEnabled && s.ocrAvailable ? 'checked' : ''} ${s.ocrAvailable ? '' : 'disabled'}>
+        <span><strong>Private OCR for scanned PDFs</strong><small>${s.ocrAvailable ? 'Allow scanned PDFs to be sent to the configured private OCR service. Enable this only if you approve the service for customer data.' : 'Your administrator has not configured a private OCR service.'}</small></span></label>
+      <button class="secondary" type="submit">${privacySaving ? 'Saving…' : 'Save privacy settings'}</button></fieldset></form>`
+    : `<p>${portfolioLoadingPage === 'profile' ? 'Loading privacy settings…' : 'Privacy settings are currently unavailable.'}</p>`}</section>`;
 }
 function syncHistory() {
   const h = portfolio.history;
-  if (!h) return '';
-  return '<details class="settings-details"><summary>Synchronization history</summary>'
-    + (h.runs.length ? '<ul>' + h.runs.slice(0, 10).map(r => '<li>' + esc(new Date(r.started_at).toLocaleString()) + ' · '
-      + esc(r.outcome) + ' · ' + r.imported + ' imported' + (r.error_code ? ' · ' + esc(r.error_code) : '') + '</li>').join('') + '</ul>' : '<p>No sync runs yet.</p>')
-    + (h.errors.length ? '<p class="catalog-warning">' + h.errors.length + ' messages have processing errors and will be retried.</p>' : '') + '</details>';
+  const runs = h?.runs || [];
+  return `<section class="panel profile-settings-card" aria-labelledby="sync-history-title">
+    <header class="settings-card-head"><span class="settings-mark">${icon('clock')}</span>
+      <div><h2 id="sync-history-title">Sync history</h2><p>Review recent Gmail import runs.</p></div></header>
+    ${h?.errors?.length ? `<p class="catalog-warning">${h.errors.length} emails have processing errors and will be retried.</p>` : ''}
+    ${runs.length ? `<ul class="profile-sync-history">${runs.slice(0, 10).map(run => `<li><div>
+      <strong>${esc(workspaceDateTime(run.started_at))}</strong>${run.error_code ? `<small>${esc(run.error_code)}</small>` : ''}</div>
+      <span>${esc(run.imported ?? 0)} imported</span>
+      <span class="status ${run.outcome === 'success' ? 'good' : 'wait'}">${esc(run.outcome || 'Unknown')}</span></li>`).join('')}</ul>`
+    : `<p>${h ? 'No sync runs yet.' : portfolioLoadingPage === 'profile' ? 'Loading sync history…' : 'Sync history is currently unavailable.'}</p>`}</section>`;
 }
 async function loadPortfolio(offset = 0) {
   if (!state.cloud || !state.connected) return;
@@ -653,7 +681,7 @@ async function loadSyncStatus() {
     if (!state.connected || state.account !== account || loadId !== cloudLoadId) return;
     cloudGmail = status;
     clearTimeout(cloudSyncTimer);
-    if (status.syncing || status.portfolioPending) cloudSyncTimer = setTimeout(() => {
+    if (status.syncing || status.running || status.portfolioPending) cloudSyncTimer = setTimeout(() => {
       loadSyncStatus();
       if (['overview', 'payments', 'customers'].includes(page)) loadPortfolio(portfolio.offset || 0);
     }, 15000);
@@ -1162,42 +1190,68 @@ function linkedScheme(payment) {
   const matches = catalog.records.filter(r => normalize(r.name) === name);
   return matches.length === 1 ? matches[0] : null;
 }
+const fundValue = value => value == null || value === '' ? '—' : esc(value);
 function fundNavResults() {
   if (navData.loading) return '<div class="empty">Loading fund NAVs…</div>';
-  if (navData.requestError) return '<div class="empty">' + esc(navData.requestError) + '</div>';
+  if (navData.requestError) return `<div class="empty" role="alert"><p>${esc(navData.requestError)}</p><button class="secondary" type="button" data-action="nav-retry">Retry</button></div>`;
   if (!navData.rows.length) return '<div class="empty">No fund NAVs found for this selection.</div>';
-  return '<div class="table-scroll"><table><thead><tr><th>Plan</th><th>Fund</th><th>SFIN</th><th>NAV (₹)</th><th>Repurchase</th><th>Sale</th><th></th></tr></thead><tbody>'
-    + navData.rows.map(r => '<tr><td><strong>' + esc(r.planName) + '</strong><br><small>Plan ' + esc(r.planNo) + '</small></td><td>'
-      + esc(r.fundName) + '</td><td class="policy">' + esc(r.sfin) + '</td><td class="amount">' + esc(r.nav) + '</td><td>'
-      + esc(r.repurchase) + '</td><td>' + esc(r.sale) + '</td><td><button class="text-button" data-nav-history-plan="' + esc(r.planNo)
-      + '" data-nav-history-sfin="' + esc(r.sfin) + '">History</button></td></tr>').join('') + '</tbody></table></div>';
+  return `<div class="fund-table-wrap"><table class="fund-table" role="table" aria-label="LIC fund values">
+    <thead role="rowgroup"><tr role="row">${['Plan', 'Fund', 'SFIN', 'NAV (₹)', 'Repurchase (₹)', 'Sale (₹)', 'History'].map(label => `<th scope="col" role="columnheader">${label}</th>`).join('')}</tr></thead>
+    <tbody role="rowgroup">${navData.rows.map(r => `<tr role="row">
+      <td role="cell" class="fund-plan"><strong>${esc(r.planName)}</strong><small>Plan ${esc(r.planNo)}</small></td>
+      <td role="cell" data-fund-label="Fund">${esc(r.fundName)}</td>
+      <td role="cell" class="fund-sfin" data-fund-label="SFIN">${esc(r.sfin)}</td>
+      <td role="cell" class="fund-number fund-nav-value" data-fund-label="NAV (₹)">${fundValue(r.nav)}</td>
+      <td role="cell" class="fund-number" data-fund-label="Repurchase (₹)">${fundValue(r.repurchase)}</td>
+      <td role="cell" class="fund-number" data-fund-label="Sale (₹)">${fundValue(r.sale)}</td>
+      <td role="cell" class="fund-history-cell"><button type="button" class="secondary" data-nav-history-plan="${esc(r.planNo)}"
+        data-nav-history-sfin="${esc(r.sfin)}" aria-label="History for ${esc(r.planName)}, ${esc(r.fundName)}">${icon('clock')}History</button></td></tr>`).join('')}
+    </tbody></table></div>`;
 }
 function fundNavMeta() {
-  return '<p>LIC NAV date · <strong>' + esc(navData.date || 'Awaiting first import') + '</strong></p>'
-    + (navData.lastCheckedAt ? '<p>Last checked · ' + esc(new Date(navData.lastCheckedAt).toLocaleString()) + '</p>' : '')
-    + (navData.error ? '<p class="catalog-warning">Latest source check failed. Previously saved values are retained. ' + esc(navData.error) + '</p>' : '');
+  return `<dl class="fund-snapshot-facts">
+    <div><dt>NAV snapshot</dt><dd>${navData.loading ? 'Loading…' : navData.requestError ? 'Unavailable' : navData.date ? esc(snapshotDate(navData.date)) : 'Awaiting first import'}</dd></div>
+    <div><dt>Last LIC source check</dt><dd>${navData.lastCheckedAt ? esc(workspaceDateTime(navData.lastCheckedAt)) : '—'}</dd></div></dl>
+    ${navData.error ? `<p class="catalog-warning">Latest source check failed. Saved NAV values are still available. ${esc(navData.error)}</p>` : ''}`;
 }
 function fundNavDates() {
   return '<option value="">Latest available</option>' + (navData.dates || []).map(d =>
-    '<option value="' + esc(d) + '" ' + (navDate === d ? 'selected' : '') + '>' + esc(d) + '</option>').join('');
+    '<option value="' + esc(d) + '" ' + (navDate === d ? 'selected' : '') + '>' + esc(snapshotDate(d)) + '</option>').join('');
+}
+function fundNavRange() {
+  if (navData.loading || navData.requestError || !navData.rows.length) return 'Page ' + (navOffset / 50 + 1);
+  const first = navOffset + 1, last = navOffset + navData.rows.length;
+  return first === last ? 'Result ' + first : 'Results ' + first + '–' + last;
 }
 function fundNavPage() {
-  return heading('Fund NAV', 'Daily unit-linked fund values published by LIC.')
-    + '<section class="panel search-section"><div id="nav-meta">' + fundNavMeta() + '</div>'
-    + '<p class="detail-copy">The scheduler checks LIC every 15 days. Each collected NAV date is saved for history. '
-    + '<a href="https://licindia.in/plan-nav1" target="_blank" rel="noopener noreferrer">Official LIC source</a></p></section>'
-    + '<section class="panel"><div class="panel-head"><div><h2>Fund values</h2><p>Search by plan, fund or SFIN.</p></div></div>'
-    + '<div class="toolbar nav-filters"><label>Search<input id="nav-search" type="search" value="' + esc(navQuery) + '" placeholder="Plan number, name or SFIN"></label>'
-    + '<label>NAV date<select id="nav-date">' + fundNavDates() + '</select></label></div>'
-    + '<div id="nav-results">' + fundNavResults() + '</div><div class="toolbar nav-filters">'
-    + '<button class="secondary" data-action="nav-prev" ' + (navOffset ? '' : 'disabled') + '>Previous</button>'
-    + '<button class="secondary" data-action="nav-next" ' + (navData.more ? '' : 'disabled') + '>Next</button></div></section>';
+  return heading('Fund NAV', 'Browse LIC’s unit-linked fund values and saved history.',
+    '<a class="secondary fund-source-link" href="https://licindia.in/plan-nav1" target="_blank" rel="noopener noreferrer">' + icon('link') + 'Official LIC source</a>')
+    + `<section class="panel fund-panel" aria-labelledby="nav-results-title">
+      <header class="fund-panel-head"><div class="settings-card-head"><span class="settings-mark fund-mark">${icon('trend')}</span>
+        <div><h2 id="nav-results-title" tabindex="-1">Fund values</h2><p>LIC is checked every 15 days. History shows the snapshots collected.</p></div></div>
+        <div id="nav-meta">${fundNavMeta()}</div></header>
+      <div class="fund-filters">${portfolioSearch('nav-search', navQuery, 'Plan number, fund name or SFIN', 'Find a fund')}
+        <label>NAV date<select id="nav-date">${fundNavDates()}</select></label>
+        <button class="secondary" type="button" data-action="nav-clear" ${navQuery || navDate ? '' : 'hidden'}>Clear filters</button></div>
+      <div id="nav-results" aria-live="polite">${fundNavResults()}</div>
+      <footer class="fund-footer"><span id="nav-range">${fundNavRange()}</span><nav aria-label="Fund values pages">
+        <button class="secondary" type="button" data-action="nav-prev" ${navOffset && !navData.loading ? '' : 'disabled'}>Previous</button>
+        <button class="secondary" type="button" data-action="nav-next" ${navData.more && !navData.loading && !navData.requestError ? '' : 'disabled'}>Next</button></nav></footer>
+    </section>`;
+}
+function updateNavView() {
+  document.querySelector('#nav-meta').innerHTML = fundNavMeta();
+  document.querySelector('#nav-results').innerHTML = fundNavResults();
+  document.querySelector('#nav-range').textContent = fundNavRange();
+  document.querySelector('[data-action="nav-prev"]').disabled = !navOffset || navData.loading;
+  document.querySelector('[data-action="nav-next"]').disabled = !navData.more || navData.loading || Boolean(navData.requestError);
+  document.querySelector('[data-action="nav-clear"]').hidden = !navQuery && !navDate;
 }
 async function loadNav() {
+  clearTimeout(navTimer);
   const id = ++navLoadId;
   navData = { ...navData, loading: true, requestError: '' };
-  const results = document.querySelector('#nav-results');
-  if (results) results.innerHTML = fundNavResults();
+  if (page === 'fundnav') updateNavView();
   try {
     const params = new URLSearchParams({ q: navQuery, offset: String(navOffset) });
     if (navDate) params.set('date', navDate);
@@ -1209,29 +1263,40 @@ async function loadNav() {
     navData = { ...navData, loading: false, requestError: error.message };
   }
   if (page !== 'fundnav') return;
-  document.querySelector('#nav-meta').innerHTML = fundNavMeta();
   document.querySelector('#nav-date').innerHTML = fundNavDates();
-  document.querySelector('#nav-results').innerHTML = fundNavResults();
-  document.querySelector('[data-action="nav-prev"]').disabled = !navOffset;
-  document.querySelector('[data-action="nav-next"]').disabled = !navData.more;
+  updateNavView();
 }
 async function openNavHistory(plan, sfin) {
   const id = ++navHistoryId;
   if (overlay.hidden) lastFocus = document.activeElement;
+  const drawer = overlay.querySelector('.drawer');
+  drawer.classList.add('fund-history-drawer');
+  const content = document.querySelector('#drawer-content');
+  const row = navData.rows.find(item => String(item.planNo) === plan && item.sfin === sfin);
+  const historyBody = (fund, body) => `<div class="fund-history-guide">
+    <div class="fund-history-identity"><span class="settings-mark fund-mark">${icon('trend')}</span>
+      <h2 id="drawer-title">${esc(fund?.planName || 'Fund history')}</h2>
+      <p>${[fund?.fundName, 'Plan ' + plan, sfin].filter(Boolean).map(esc).join(' · ')}</p></div>
+    ${body}</div>`;
   document.querySelector('.drawer-head > span').textContent = 'FUND NAV HISTORY';
-  document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">Fund history</h2><p>Loading…</p>';
-  overlay.hidden = false; document.querySelector('#close-drawer').focus();
+  content.innerHTML = historyBody(row, '<p role="status">Loading saved NAV history…</p>');
+  overlay.hidden = false;
+  drawer.scrollTop = 0;
+  document.querySelector('#close-drawer').focus({ preventScroll: true });
   try {
     const result = await api('/api/nav/history?' + new URLSearchParams({ plan, sfin }));
     if (id !== navHistoryId || overlay.hidden) return;
     const latest = result.rows[0];
-    document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(latest?.planName || 'Fund history') + '</h2>'
-      + '<p class="detail-copy">' + esc(latest?.fundName || '') + ' · ' + esc(sfin) + '</p>'
-      + (result.rows.length ? '<dl class="detail-list">' + result.rows.map(r => '<div><dt>' + esc(r.date) + '</dt><dd>₹'
-        + esc(r.nav) + '</dd></div>').join('') + '</dl>' : '<p>No saved history for this fund.</p>');
+    content.innerHTML = historyBody(latest || row, latest ? `<dl class="fund-snapshot-facts">
+      <div><dt>Latest saved NAV (₹)</dt><dd>${fundValue(latest.nav)}</dd></div>
+      <div><dt>Snapshot date</dt><dd>${esc(snapshotDate(latest.date))}</dd></div></dl>
+      <section class="fund-history-values"><h3>Saved snapshots</h3><div class="fund-table-wrap">
+      <table aria-label="Saved fund values"><thead><tr>${['NAV date', 'NAV (₹)', 'Repurchase (₹)', 'Sale (₹)'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead>
+      <tbody>${result.rows.map(saved => `<tr><th scope="row">${esc(snapshotDate(saved.date))}</th><td class="fund-nav-value">${fundValue(saved.nav)}</td>
+        <td>${fundValue(saved.repurchase)}</td><td>${fundValue(saved.sale)}</td></tr>`).join('')}</tbody></table></div></section>`
+      : '<p>No saved history for this fund.</p>');
   } catch (error) {
-    if (id === navHistoryId && !overlay.hidden) document.querySelector('#drawer-content').innerHTML =
-      '<h2 id="drawer-title">Fund history</h2><p>' + esc(error.message) + '</p>';
+    if (id === navHistoryId && !overlay.hidden) content.innerHTML = historyBody(row, '<p role="alert">' + esc(error.message) + '</p>');
   }
 }
 function searchPage() {
@@ -1271,6 +1336,7 @@ async function runGlobalSearch() {
 }
 function render() {
   const focused = document.activeElement;
+  const disconnectOpen = document.getElementById('profile-disconnect')?.open;
   const searchFocus = ['client-search', 'activity-search'].includes(focused?.id)
     ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd } : null;
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
@@ -1296,6 +1362,11 @@ function render() {
     if (input) { input.focus(); if (searchFocus.start != null) input.setSelectionRange(searchFocus.start, searchFocus.end); }
   }
   if (focused?.id === 'activity-sort') document.getElementById('activity-sort')?.focus({ preventScroll: true });
+  if (page === 'profile') {
+    const disconnect = document.getElementById('profile-disconnect');
+    if (disconnectOpen && disconnect) disconnect.open = true;
+    if (['privacy-contact', 'privacy-ocr'].includes(focused?.id)) document.getElementById(focused.id)?.focus({ preventScroll: true });
+  }
   if (page === 'calculator') bindCalculator(main, api);
   main.querySelectorAll('table').forEach(table => {
     const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
@@ -1334,7 +1405,7 @@ function openPayment(id) {
 function closePayment() {
   scanRun++; navHistoryId++; scanPending = []; scanText = '';
   overlay.hidden = true; selectedId = null;
-  overlay.querySelector('.drawer').classList.remove('policy-drawer');
+  overlay.querySelector('.drawer').classList.remove('policy-drawer', 'fund-history-drawer');
   if (lastFocus?.isConnected) lastFocus.focus();
 }
 async function gmailAction() {
@@ -1346,7 +1417,7 @@ async function gmailAction() {
   finally { busy = false; render(); }
 }
 async function cloudSync() {
-  if (busy || cloudGmail?.syncing) return;
+  if (busy || cloudGmail?.syncing || cloudGmail?.running) return;
   busy = true; render();
   try {
     await api('/api/gmail/sync', {});
@@ -1419,8 +1490,18 @@ document.addEventListener('click', async e => {
   }
   if (action === 'guide-profile') { closeWelcomeGuide(); navigate('profile'); return; }
   if (action === 'nav-prev' || action === 'nav-next') {
-    navOffset = Math.max(0, navOffset + (action === 'nav-next' ? 50 : -50)); await loadNav(); return;
+    navOffset = Math.max(0, navOffset + (action === 'nav-next' ? 50 : -50));
+    document.getElementById('nav-results-title')?.focus();
+    await loadNav(); return;
   }
+  if (action === 'nav-clear') {
+    navQuery = ''; navDate = ''; navOffset = 0;
+    const field = document.getElementById('nav-search');
+    field.value = ''; field.focus();
+    document.getElementById('nav-date').value = '';
+    await loadNav(); return;
+  }
+  if (action === 'nav-retry') { await loadNav(); return; }
   if (action === 'new-client' || action === 'scan-client') {
     scanRun++; scanPending = []; scanText = '';
     openEntry({}, action === 'scan-client');
@@ -1448,6 +1529,7 @@ document.addEventListener('click', async e => {
     try {
       await api('/api/gmail/disconnect', {});
       cloudGmail = null;
+      privacyDraft = null;
       portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
       portfolioLoadId++; cloudLoadId++;
       state = await api('/api/state'); navigate('profile'); toast('Gmail disconnected and imported data deleted.');
@@ -1517,6 +1599,10 @@ document.addEventListener('change', e => {
   }
   if (e.target.id === 'compare-scenario') { compareScenario = e.target.value; render(); }
   if (e.target.id === 'nav-date') { navDate = e.target.value; navOffset = 0; loadNav(); }
+  if (e.target.id === 'privacy-contact' || e.target.id === 'privacy-ocr') {
+    const form = e.target.form;
+    privacyDraft = { account: state.account, contactEnabled: form.elements.contact.checked, ocrEnabled: form.elements.ocr.checked };
+  }
   if (e.target.matches('[data-scan]')) {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1570,11 +1656,21 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'privacy-settings') {
     e.preventDefault();
+    if (privacySaving) return;
     const form = e.target;
+    const account = state.account;
+    const preferences = { contactEnabled: form.elements.contact.checked, ocrEnabled: form.elements.ocr.checked };
+    privacySaving = true;
+    render();
     try {
-      await api('/api/portfolio/settings', { contactEnabled: form.elements.contact.checked, ocrEnabled: form.elements.ocr.checked });
-      await loadPortfolio(); toast('Privacy settings saved.');
+      await api('/api/portfolio/settings', preferences);
+      if (state.connected && state.account === account) {
+        portfolio.settings = { ...portfolio.settings, ...preferences };
+        privacyDraft = null;
+        toast('Privacy settings saved.');
+      }
     } catch (err) { toast(err.message); }
+    finally { privacySaving = false; if (page === 'profile') render(); }
   }
 });
 document.addEventListener('input', e => {
