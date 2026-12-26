@@ -359,15 +359,16 @@ function filteredRows() {
   return state.rows.filter(r => (!term || [r.name, r.policy, r.plan, r.reference].some(v => v.toLowerCase().includes(term)))
     && (statusFilter === 'All' || r.status === statusFilter));
 }
-function portfolioSearch(id, value, placeholder) {
-  return '<div class="portfolio-search"><label for="' + id + '">' + icon('search')
-    + '<input id="' + id + '" type="search" placeholder="' + placeholder + '" value="' + esc(value) + '" autocomplete="off"></label></div>';
+function portfolioSearch(id, value, placeholder, label = '') {
+  return '<div class="portfolio-search">' + (label ? '<label class="portfolio-search-caption" for="' + id + '">' + esc(label) + '</label>' : '')
+    + '<div class="portfolio-search-field">' + icon('search')
+    + '<input id="' + id + '" type="search"' + (label ? '' : ' aria-label="' + esc(placeholder) + '"')
+    + ' placeholder="' + esc(placeholder) + '" value="' + esc(value) + '" autocomplete="off"></div></div>';
 }
 function payments() {
   if (state.cloud && state.connected) {
     return heading('Commission bills', 'Browse commission records across your clients and policies.')
-      + activityTable(portfolio.activity || [])
-      + '<div class="toolbar"><span class="detail-copy">Page ' + ((portfolio.activityHistory || []).length + 1) + '</span><button class="secondary" data-action="activity-prev" ' + ((portfolio.activityHistory || []).length ? '' : 'disabled') + '>Previous</button><button class="secondary" data-action="activity-next" ' + (portfolio.activityMore ? '' : 'disabled') + '>Next</button></div>';
+      + commissionActivity(portfolio.activity || []);
   }
   const statuses = [...new Set(state.rows.map(r => r.status))];
   return heading('Payments', 'Browse and review payment notifications.')
@@ -376,7 +377,7 @@ function payments() {
       ${search ? `<button class="secondary" data-action="clear-search">Clear search</button>` : ''}</div>`
     + paymentTable(filteredRows(), 'Payment activity', search ? `Results for “${esc(search)}”` : 'All available payment records');
 }
-function activityTable(rows) {
+function commissionActivity(rows) {
   const activitySortOptions = [
     ['newest', 'Recently added'], ['oldest', 'Oldest added'],
     ['name-asc', 'Client name · A to Z'], ['name-desc', 'Client name · Z to A'],
@@ -390,12 +391,17 @@ function activityTable(rows) {
     const n = Number(String(v).replace(/,/g, ''));
     return Number.isFinite(n) ? esc(n < 0 ? '−₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }) : money(n)) : esc(v);
   };
-  return '<section class="panel"><div class="panel-head"><div><h2>Commission activity</h2><p>Commission bill records by client and policy.</p></div></div>'
-    + '<div class="activity-controls"><div class="activity-control-row">'
-    + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan')
-    + '<label class="activity-sort-control"><span>Sort commission records by</span><select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
+  const loading = portfolioLoadingPage === 'payments';
+  const pageNumber = (portfolio.activityHistory || []).length + 1;
+  const resultLabel = loading ? 'Loading commission records…' : rows.length + (rows.length === 1 ? ' record on this page' : ' records on this page');
+  return '<section class="panel commission-panel" aria-labelledby="commission-title">'
+    + '<header class="commission-header"><span class="commission-mark">' + icon('wallet') + '</span>'
+    + '<div><h2 id="commission-title" tabindex="-1">Commission activity</h2><p>Review imported bills by client and policy.</p></div></header>'
+    + '<div class="commission-filters">'
+    + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan', 'Find a record')
+    + '<label class="commission-sort">Sort by<select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
       '<option value="' + value + '" ' + (activitySort === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label></div>'
-    + '</div>'
+    + '<div class="commission-results" aria-busy="' + loading + '">'
     + (rows.length ? '<div class="activity-card-grid">'
       + rows.map(r => {
         const f = r.fields || {};
@@ -407,22 +413,29 @@ function activityTable(rows) {
           : Number(String(commissionValue ?? '').replace(/,/g, '')) < 0 ? 'Commission adjustment' : 'Commission';
         const commissionText = commissionVariants.length > 1 ? 'Review: ' + commissionVariants.map(amount).join(' / ')
           : (f.estimatedCommission != null && f.estimatedCommission !== '' ? 'Est. ' : '') + amount(commissionValue);
+        const client = String(f.clientName || f.description || '').trim();
+        const flags = (adjustment ? '<span class="activity-adjustment">Adjustment / reversal</span>' : '')
+          + (r.duplicateReportCount > 1 ? '<span class="activity-duplicates">Matched across ' + esc(r.duplicateReportCount) + ' imports</span>' : '');
         return '<article class="activity-card">'
-          + '<div class="activity-card-head"><div class="activity-client"><span class="activity-client-label">CLIENT</span><h3>' + value(f.clientName || f.description) + '</h3></div>'
-          + '<div class="activity-card-badges">' + (adjustment ? '<span class="activity-adjustment">Adjustment / reversal</span>' : '')
-          + (r.duplicateReportCount > 1 ? '<span class="activity-duplicates">Matched across ' + esc(r.duplicateReportCount) + ' imports</span>' : '')
-          + '<span class="activity-type">' + value(r.type) + '</span></div></div>'
-          + '<div class="activity-card-facts"><div class="activity-fact"><span>Policy number</span><strong class="activity-policy">' + value(f.policyNumber) + '</strong></div>'
-          + '<div class="activity-fact"><span>Plan / term</span><strong>' + value(f.planTerm) + '</strong></div>'
-          + '<div class="activity-fact activity-due"><span>' + (r.type === 'Commission bill' ? 'Bill period' : 'Due date / month') + '</span><strong>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</strong></div>'
-          + (r.type === 'Commission bill' && f.adjustmentDate ? '<div class="activity-fact activity-due"><span>Adjustment date</span><strong>' + value(f.adjustmentDate) + '</strong></div>' : '')
-          + '</div>'
+          + '<header class="activity-card-head"><div class="activity-client"><span class="commission-avatar" aria-hidden="true">'
+          + (client ? esc(initials(client)) : icon('users')) + '</span><div><span class="activity-client-label">Client</span><h3>' + value(client) + '</h3></div></div>'
+          + (r.type ? '<span class="activity-type">' + value(r.type) + '</span>' : '') + '</header>'
+          + (flags ? '<div class="activity-card-badges">' + flags + '</div>' : '')
+          + '<dl class="activity-card-facts"><div class="activity-fact"><dt>Policy number</dt><dd>' + value(f.policyNumber) + '</dd></div>'
+          + '<div class="activity-fact"><dt>Plan / term</dt><dd>' + value(f.planTerm) + '</dd></div>'
+          + '<div class="activity-fact"><dt>' + (r.type === 'Commission bill' ? 'Bill period' : 'Due date / month') + '</dt><dd>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</dd></div>'
+          + (r.type === 'Commission bill' && f.adjustmentDate ? '<div class="activity-fact"><dt>Adjustment date</dt><dd>' + value(f.adjustmentDate) + '</dd></div>' : '')
+          + '</dl>'
           + '<div class="activity-card-amounts"><div><span>' + (Number(String(premiumValue ?? '').replace(/,/g, '')) < 0 ? 'Premium adjustment' : 'Premium') + '</span><strong>' + amount(premiumValue) + '</strong></div>'
           + '<div><span>' + commissionLabel + '</span><strong>' + commissionText + '</strong></div></div>'
-          + '<div class="activity-card-foot"><button class="text-button" data-entry="' + esc(r.id) + '" aria-label="View details for ' + value(f.clientName || f.description) + '">View details ' + icon('arrow') + '</button></div>'
+          + '<div class="activity-card-foot"><button type="button" class="secondary" data-entry="' + esc(r.id) + '" aria-label="View details' + (client ? ' for ' + esc(client) : '') + '">View details ' + icon('arrow') + '</button></div>'
           + '</article>';
       }).join('')
-      + '</div>' : '<div class="empty">No payment activity found.</div>') + '</section>';
+      + '</div>' : '<div class="empty">' + (loading ? 'Loading commission records…' : activityQuery.trim() ? 'No commission records match your search.' : 'No commission bills to show yet.') + '</div>')
+    + '</div><footer class="commission-footer"><span role="status">' + resultLabel + '</span>'
+    + '<nav class="commission-pagination" aria-label="Commission activity pages"><span>Page ' + pageNumber + '</span>'
+    + '<button type="button" class="secondary" data-action="activity-prev" ' + (loading || pageNumber === 1 ? 'disabled' : '') + '>Previous</button>'
+    + '<button type="button" class="secondary" data-action="activity-next" ' + (loading || !portfolio.activityMore ? 'disabled' : '') + '>Next</button></nav></footer></section>';
 }
 function openActivity(id) {
   const entry = (portfolio.activity || []).find(r => r.id === id);
@@ -1129,6 +1142,7 @@ function render() {
     const input = document.getElementById(searchFocus.id);
     if (input) { input.focus(); if (searchFocus.start != null) input.setSelectionRange(searchFocus.start, searchFocus.end); }
   }
+  if (focused?.id === 'activity-sort') document.getElementById('activity-sort')?.focus({ preventScroll: true });
   if (page === 'calculator') bindCalculator(main, api);
   main.querySelectorAll('table').forEach(table => {
     const labels = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
@@ -1298,6 +1312,11 @@ document.addEventListener('click', async e => {
     } else if (action === 'activity-prev') portfolio.activityOffset = history.pop() || 0;
     portfolio.activityHistory = history;
     await loadPortfolio();
+    if (page === 'payments' && document.activeElement === document.body && portfolioLoadingPage !== 'payments') {
+      const title = document.getElementById('commission-title');
+      title?.focus({ preventScroll: true });
+      title?.scrollIntoView({ block: 'start' });
+    }
   }
   if (action === 'clear-search') { search = ''; searchInput.value = ''; render(); }
   if (action === 'sync-schemes') {
