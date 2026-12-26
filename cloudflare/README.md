@@ -97,17 +97,3 @@ not cached. The browser also keeps successful client/payment GET responses in
 local storage for up to seven days to support offline viewing. These copies are
 scoped by workspace account and are cleared when the agent signs out. Offline
 mode is read-only; changes require a connection.
-
-## Fund NAV scheduler
-
-The Worker checks the public [LIC Plan NAV page](https://licindia.in/plan-nav1)
-every 15 days using its linked daily NAV feed. It records the date supplied by
-LIC, plan number, fund, SFIN, face value, NAV, repurchase and sale values.
-Unchanged snapshots are deduplicated. Corrections for the same date are retained.
-Failed checks keep the previous data and retry after 30 minutes. The feed does
-not backfill dates between checks or before the scheduler started.
-
-Apply D1 migration `0014_fund_nav.sql` before deploying the Worker. The
-existing minute cron drives the scheduler. **Fund NAV** shows saved values,
-date filters and up to 90 saved dates of history per plan and SFIN.
-Cloudflare D1 write quotas apply to the initial import and subsequent changes.
