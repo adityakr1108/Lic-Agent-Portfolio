@@ -316,6 +316,7 @@ tbody tr:hover { background: #f2f9f7; }
 .premium-calc-notices ul { margin: 7px 0 0; padding-left: 20px; }
 .premium-calc-placeholder { display: grid; justify-items: center; align-content: center; min-height: 300px; color: var(--muted); text-align: center; }
 .premium-calc-placeholder h2 { color: var(--ink); }
+.premium-calc-limits { margin: 4px 0 14px; color: var(--muted); font-size: .9rem; line-height: 1.55; }
 .premium-calc-page > .calc-disclaimer { margin: 0; }
 .calc-panel { padding: clamp(18px, 2.3vw, 28px); min-width: 0; }
 .calc-section-title { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
