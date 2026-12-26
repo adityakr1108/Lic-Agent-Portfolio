@@ -74,17 +74,28 @@ function candidateScore(row, context, needs) {
   let score = terms.reduce((total, word) => total + (haystack.includes(word) ? 1 : 0), 0);
   return score;
 }
-function promptPlan(context) {
+function promptPlan(context, budget) {
+  const facts = context.facts.filter(fact => !/premium amount|premium rate|premium example|premium illustration/i.test(fact.label));
+  const isEligibility = fact => /^(?:minimum|maximum) (?:entry age|age at entry|policy term|maturity age|age at maturity|(?:basic )?sum assured)$|^policy term$/i.test(fact.label);
+  const isBenefit = fact => /^(?:death |maturity |survival |sum assured on |bonus |guaranteed )/i.test(fact.label);
+  const eligibility = facts.filter(isEligibility);
+  const benefits = facts.filter(fact => !isEligibility(fact) && isBenefit(fact));
+  const other = facts.filter(fact => !isEligibility(fact) && !isBenefit(fact));
+  const selectedFacts = [...eligibility.slice(0, budget.eligibility), ...benefits, ...eligibility.slice(budget.eligibility), ...other];
   const sections = context.brochureSections.filter(section => section.excerpt &&
     !/premium (?:table|examples?|illustration|calculation)|illustrative premium|benefit illustration/i.test(section.heading));
   const priority = /death benefit|maturity benefit|survival benefit|profits|rider benefits|surrender|exclusions/i;
   const selectedSections = [...sections.filter(section => priority.test(section.heading)), ...sections.filter(section => !priority.test(section.heading))];
   return {
     plan: context.plan, planNumber: context.planNumber, uin: context.uin, category: context.category,
-    status: context.status, brochure: context.brochure, brochureEdition: context.brochureEdition,
-    facts: context.facts.filter(f => !/premium amount|premium rate|premium example|premium illustration/i.test(f.label)).slice(0, 16)
-      .map(f => ({ label: f.label, value: clip(f.value, 240), page: f.page, source: f.source })),
-    brochureSections: selectedSections.slice(0, 5).map(s => ({ heading: s.heading, excerpt: clip(s.excerpt, 280), page: s.page }))
+    brochureEdition: context.brochureEdition,
+    facts: selectedFacts.slice(0, budget.facts).map(fact => ({
+      label: clip(fact.label, 72), value: clip(fact.value, budget.factLength),
+      page: fact.page || undefined,
+      source: fact.source ? (fact.source === context.brochure ? 'selected brochure' : 'LIC document') : undefined
+    })),
+    brochureSections: selectedSections.slice(0, budget.sections)
+      .map(section => ({ heading: clip(section.heading, 72), excerpt: clip(section.excerpt, budget.excerptLength), page: section.page }))
   };
 }
 
@@ -116,6 +127,57 @@ const reviewInstructions = [
   'Eligibility and trade-offs: Compare the client’s requested age, term and sum assured with the published limits where available. Preserve the source age basis and plan-option conditions. For each uncertain or mismatched requirement, say what is missing or what differs. Include one meaningful limitation and at most one sourced alternative, only if it addresses a real trade-off.',
   'Agent next step: Give two or three specific checks for this client and plan. If there is a budget, direct the agent to check affordability separately in the Premium calculator. Never calculate, estimate, compare or state premiums. Do not guarantee eligibility or benefits or request identifying information. Use fewer words if the sources are thin.'
 ].join('\n');
+
+// Count the complete JSON body, including escaping and multibyte source text.
+const reviewBudget = { bytes: 10 * 1024, plans: 5, eligibility: 8, facts: 11, factLength: 150, sections: 2, excerptLength: 200, search: 2, output: 1800 };
+const compactReviewBudget = { bytes: 5 * 1024, plans: 2, eligibility: 6, facts: 8, factLength: 100, sections: 1, excerptLength: 115, search: 0, output: 1300 };
+const utf8 = new TextEncoder();
+
+function prepareReviewRequest(needs, candidates, searchResults, budget) {
+  const input = {
+    anonymousNeeds: {
+      entryAgeYears: needs.age, primaryGoal: needs.goal, desiredSumAssuredRupees: needs.sumAssured,
+      preferredTermYears: needs.term, annualBudgetContextRupees: needs.annualBudget, benefitPreferences: needs.benefits
+    },
+    candidatePlans: [],
+    officialLicSearchResults: []
+  };
+  const serialize = () => JSON.stringify({
+    model: 'openai/gpt-oss-120b', max_output_tokens: budget.output, instructions: reviewInstructions,
+    input: JSON.stringify(input)
+  });
+  let body = serialize();
+  const includedPlans = [];
+  const includedSources = [];
+  for (const candidate of candidates.slice(0, budget.plans)) {
+    const plan = promptPlan(candidate.context, budget);
+    input.candidatePlans.push(plan);
+    let proposed = serialize();
+    while (!includedPlans.length && utf8.encode(proposed).byteLength > budget.bytes) {
+      if (plan.brochureSections.length) plan.brochureSections.pop();
+      else if (plan.facts.length) plan.facts.pop();
+      else break;
+      proposed = serialize();
+    }
+    if (utf8.encode(proposed).byteLength > budget.bytes) {
+      input.candidatePlans.pop();
+      break;
+    }
+    body = proposed;
+    includedPlans.push(candidate);
+  }
+  for (const result of searchResults.slice(0, budget.search)) {
+    input.officialLicSearchResults.push({ title: clip(result.title, 100), snippet: clip(result.snippet, 260) });
+    const proposed = serialize();
+    if (utf8.encode(proposed).byteLength > budget.bytes) {
+      input.officialLicSearchResults.pop();
+      break;
+    }
+    body = proposed;
+    includedSources.push(result);
+  }
+  return { body, plans: includedPlans, sources: includedSources };
+}
 
 function officialSearchResults(response) {
   return (Array.isArray(response?.results) ? response.results : []).map(result => {
@@ -423,19 +485,23 @@ export async function advisorRoute(request, env) {
       .sort((a, b) => b.score - a.score || a.row.category.localeCompare(b.row.category) || a.row.name.localeCompare(b.row.name));
     const candidates = ranked.slice(0, 8);
     if (!candidates.length) return reply({ error: 'No current LIC plans were found in the catalog. Refresh the catalog and try again.' }, 503);
-    const candidateData = candidates.map(({ row, context }) => ({ row, context }));
-    const payload = {
-      model: 'openai/gpt-oss-120b',
-      max_output_tokens: 2400,
-      instructions: reviewInstructions,
-      input: JSON.stringify({ anonymousNeeds: { entryAgeYears: age, primaryGoal: goal, desiredSumAssuredRupees: sumAssured, preferredTermYears: term, annualBudgetContextRupees: annualBudget, benefitPreferences: benefits }, officialLicSearchResults: officialSearch.results, candidatePlans: candidateData.map(({ context }) => promptPlan(context)) })
-    };
     phase = 'groq';
-    const response = await fetch('https://api.groq.com/openai/v1/responses', {
-      method: 'POST', signal: AbortSignal.timeout(30000),
+    let review = prepareReviewRequest(needs, candidates, officialSearch.results, reviewBudget);
+    if (!review.plans.length) throw new Error('No plan fit within the review request budget.');
+    const signal = AbortSignal.timeout(30000);
+    const sendReview = body => fetch('https://api.groq.com/openai/v1/responses', {
+      method: 'POST', signal,
       headers: { Authorization: 'Bearer ' + groqApiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body
     });
+    let response = await sendReview(review.body);
+    if (response.status === 413) {
+      console.warn('Plan advisor received HTTP 413; retrying with compact catalog evidence.');
+      await response.body?.cancel().catch(() => {});
+      review = prepareReviewRequest(needs, review.plans, [], compactReviewBudget);
+      if (!review.plans.length) throw new Error('No plan fit within the compact request budget.');
+      response = await sendReview(review.body);
+    }
     if (!response.ok) {
       const status = response.status;
       console.warn('Plan advisor Groq upstream returned HTTP ' + status);
@@ -443,14 +509,15 @@ export async function advisorRoute(request, env) {
       if (status === 403) return reply({ error: 'Groq denied this request (HTTP 403). Check your Groq account and model access.' }, 502);
       if (status === 404) return reply({ error: 'Groq did not recognize the configured model or endpoint (HTTP 404).' }, 502);
       if (status === 429) return reply({ error: 'Groq rate limit or account credits prevented this request (HTTP 429). Check your Groq usage and billing.' }, 502);
-      if (status === 413) return reply({ error: 'Groq rejected the plan data as too large (HTTP 413). Try again after reducing the advisor context.' }, 502);
+      if (status === 413) return reply({ error: 'The plan review service rejected the shortened request. Try again shortly.' }, 502);
       if (status === 400) return reply({ error: 'Groq rejected the request format or model settings (HTTP 400). Check the latest deployment and Groq model access.' }, 502);
       return reply({ error: 'Groq could not complete the plan review (HTTP ' + status + '). Check the Groq service and try again.' }, 502);
     }
     const result = await response.json();
     const answer = (result.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text || '').join('\n').trim();
     if (!answer) return reply({ error: 'Groq returned an empty plan review. Please try again.' }, 502);
-    return reply({ answer, recommendedPlan: recommendationEvidence(answer, candidateData), needs, searchStatus: officialSearch.status, searchResults: officialSearch.results, plans: candidateData.map(({ row, context }) => ({
+    const searchStatus = officialSearch.status === 'connected' && !review.sources.length ? 'catalog-only' : officialSearch.status;
+    return reply({ answer, recommendedPlan: recommendationEvidence(answer, review.plans), needs, searchStatus, searchResults: review.sources, plans: review.plans.map(({ row, context }) => ({
       id: row.id, name: row.name, planNo: row.plan_no, uin: row.uin, category: row.category, brochure: context.brochure,
       sources: context.sources, premiumCalculatorSupported: Boolean(externalCalculatorPlans[String(row.plan_no).replace(/\D/g, '')])
     })) });
