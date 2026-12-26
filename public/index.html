@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#102c39">
+  <meta name="theme-color" content="#111d39">
   <title>PolicyMitra</title>
   <meta name="application-name" content="PolicyMitra">
   <meta property="og:site_name" content="PolicyMitra">
@@ -14,6 +14,7 @@
   <script src="/app.js" type="module"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <div class="shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
@@ -37,9 +38,10 @@
         </button>
       </div>
     </aside>
+    <div class="nav-scrim" id="nav-scrim" hidden></div>
     <div class="main-wrap">
       <header class="topbar">
-        <button id="menu-toggle" class="icon-button menu-toggle" aria-label="Open navigation"><span data-icon="menu"></span></button>
+        <button id="menu-toggle" class="icon-button menu-toggle" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span></button>
         <strong class="mobile-brand">PolicyMitra</strong>
         <div class="breadcrumb"><span>Workspace</span><span data-icon="chevron"></span><strong id="crumb">Overview</strong></div>
         <div class="top-actions">
@@ -47,7 +49,7 @@
           <button class="top-avatar" data-page="profile" title="Profile &amp; settings" aria-label="Open profile and settings">LE</button>
         </div>
       </header>
-      <main id="main-content" class="content" aria-live="polite">
+      <main id="main-content" class="content" tabindex="-1" aria-live="polite">
         <section class="public-home" aria-labelledby="public-home-title">
           <img src="/brand-mark.svg" width="64" height="64" alt="" fetchpriority="high">
           <p class="auth-eyebrow">INDEPENDENT AGENT WORKSPACE</p>
