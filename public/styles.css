@@ -149,6 +149,12 @@ a { color: #5749c3; }
 .catalog-warning { color: #80520d; background: #fff3dc; border-radius: 9px; padding: 10px 13px; font-size: 12px; }
 .scheme-toolbar input { flex: 1 1 240px; min-width: 0; }
 .catalog-count { font-size: 12px; color: var(--muted); margin: 4px 0 12px; font-weight: 650; }
+.scheme-section { margin: 22px 0 28px; }
+.scheme-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+.scheme-section h2 { margin: 0 0 12px; color: var(--ink); font-size: 19px; letter-spacing: -.25px; }
+.scheme-section-head h2 { margin-bottom: 4px; }
+.scheme-section-head .detail-copy { margin: 0; }
+.scheme-language { font-weight: 750; white-space: nowrap; }
 .scheme-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .scheme-card { border: 1px solid var(--line); background: white; border-radius: 15px; padding: 18px; text-align: left; color: var(--ink); display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; }
 .scheme-card:hover { border-color: #aaa0ed; box-shadow: 0 3px 12px #5543bf13; }
