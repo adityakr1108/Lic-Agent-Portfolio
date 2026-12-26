@@ -57,6 +57,8 @@ let schemePage = 1;
 let schemeLocale = localStorage.getItem('policymitra-policy-locale') === 'hi' ? 'hi' : 'en';
 let compareIds = [], compareQuery = '', compareScenario = '';
 let advisorInput = { age: '', goal: 'savings', sumAssured: '', term: '', annualBudget: '', benefits: [] }, advisorAnswer = null, advisorBusy = false, advisorError = '';
+const advisorGoals = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
+const advisorPriorities = { 'guaranteed-benefit': 'Guaranteed benefits', 'periodic-payout': 'Periodic payouts', 'lifelong-cover': 'Lifelong cover', 'child-benefit': 'Child-focused benefits', 'retirement-income': 'Retirement income', 'low-premium-cover': 'Lower-cost life cover', 'unit-linked-growth': 'Investment-linked growth' };
 let catalogTimer;
 let cloudGmail = null;
 let cloudLoadId = 0;
@@ -67,7 +69,7 @@ let navData = { rows: [], dates: [], more: false };
 let navQuery = '', navDate = '', navOffset = 0, navLoadId = 0, navHistoryId = 0, navTimer;
 let portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
 let portfolioLoadId = 0;
-let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'newest', portfolioSearchTimer;
+let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let portfolioLoadingPage = null;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -379,10 +381,10 @@ function payments() {
 }
 function commissionActivity(rows) {
   const activitySortOptions = [
+    ['due-desc', 'Due date · Latest first'], ['due-asc', 'Due date · Soonest first'],
     ['newest', 'Recently added'], ['oldest', 'Oldest added'],
     ['name-asc', 'Client name · A to Z'], ['name-desc', 'Client name · Z to A'],
     ['premium-asc', 'Premium · Low to high (adjustments last)'], ['premium-desc', 'Premium · High to low (adjustments last)'],
-    ['due-asc', 'Due date · Soonest first'], ['due-desc', 'Due date · Latest first'],
     ['plan-asc', 'Plan · A to Z'], ['plan-desc', 'Plan · Z to A']
   ];
   const value = v => v == null || v === '' ? '—' : esc(v);
@@ -692,6 +694,23 @@ const schemeHindi = {
   'Structured facts are unavailable for this version. Review the official documents below.': 'इस संस्करण की व्यवस्थित जानकारी उपलब्ध नहीं है। नीचे दिए आधिकारिक दस्तावेज़ देखें।',
   'Some details could not be refreshed. Check the official listing and documents.': 'कुछ जानकारी अपडेट नहीं हो सकी। आधिकारिक सूची और दस्तावेज़ देखें।',
   'No document links were extracted.': 'दस्तावेज़ लिंक उपलब्ध नहीं हैं।', 'View change history': 'बदलाव का इतिहास देखें',
+  'What this plan offers': 'इस योजना के लाभ', 'Eligibility': 'पात्रता',
+  'Premiums and riders': 'प्रीमियम और राइडर', 'Conditions to explain': 'समझाने योग्य शर्तें',
+  'Official documents': 'आधिकारिक दस्तावेज़', 'Client discussion checklist': 'ग्राहक से बातचीत की सूची',
+  'Confirm the client’s age, life-cover needs, desired term and budget.': 'ग्राहक की आयु, जीवन बीमा की ज़रूरत, पसंदीदा अवधि और बजट की पुष्टि करें।',
+  'Discuss when benefits are paid and which amounts depend on bonuses or other conditions.': 'बताएँ कि लाभ कब मिलते हैं और कौन-सी राशियाँ बोनस या अन्य शर्तों पर निर्भर हैं।',
+  'Confirm the premium, payment frequency, rider eligibility and exclusions with LIC before the client decides.': 'ग्राहक के निर्णय से पहले LIC से प्रीमियम, भुगतान की आवृत्ति, राइडर की पात्रता और अपवादों की पुष्टि करें।',
+  'No plan-specific benefit details have been extracted. See the official documents for this version.': 'इस संस्करण के लाभों का विवरण उपलब्ध नहीं है। आधिकारिक दस्तावेज़ देखें।',
+  'Eligibility details are unavailable for this version. Check the LIC brochure before advising the client.': 'इस संस्करण की पात्रता जानकारी उपलब्ध नहीं है। ग्राहक को सलाह देने से पहले LIC ब्रोशर देखें।',
+  'No premium examples or rider details have been extracted for this version. See the official documents.': 'इस संस्करण के प्रीमियम उदाहरण या राइडर विवरण उपलब्ध नहीं हैं। आधिकारिक दस्तावेज़ देखें।',
+  'Confirm coverage, exclusions and the effect of stopping payments in the policy document.': 'कवर, अपवाद और भुगतान रोकने के प्रभाव की पुष्टि पॉलिसी दस्तावेज़ में करें।',
+  'Historical brochure': 'पुराना ब्रोशर', 'Check the brochure dates against the client’s policy issue date.': 'ब्रोशर की तारीखों का मिलान ग्राहक की पॉलिसी जारी होने की तारीख से करें।',
+  'Brochure reference material': 'ब्रोशर की संदर्भ सामग्री', 'View fund NAV': 'फंड का NAV देखें',
+  'Brochure page': 'ब्रोशर पृष्ठ', 'Published premium examples': 'प्रकाशित प्रीमियम उदाहरण',
+  'Sample scenarios from the brochure. Confirm the client’s premium with LIC.': 'ये ब्रोशर के उदाहरण हैं। ग्राहक के प्रीमियम की पुष्टि LIC से करें।',
+  'Age': 'आयु', 'Term': 'अवधि', 'Pay term': 'प्रीमियम भुगतान अवधि', 'Mode': 'भुगतान का तरीका', 'Premium': 'प्रीमियम', 'Source': 'स्रोत',
+  'Sum assured': 'बीमित राशि', 'Available riders in the brochure': 'ब्रोशर में दिए गए राइडर',
+  'Check the brochure for rider conditions and exclusions.': 'राइडर की शर्तें और अपवाद ब्रोशर में देखें।',
   'Product type': 'उत्पाद का प्रकार', 'Free-look period': 'फ्री-लुक अवधि', 'Grace period': 'ग्रेस अवधि', 'Death cover basis': 'मृत्यु कवर का आधार',
   'Maturity base': 'परिपक्वता लाभ का आधार', 'Death benefit floor': 'मृत्यु लाभ की न्यूनतम सीमा', 'Suicide exclusion window': 'आत्महत्या अपवाद अवधि',
   'Guaranteed surrender value': 'गारंटीकृत समर्पण मूल्य', 'Maturity conditions': 'परिपक्वता की शर्तें', 'Minimum entry age': 'न्यूनतम प्रवेश आयु',
@@ -822,9 +841,9 @@ function advisorText(text) {
   const inline = value => esc(value).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>');
   const flush = () => { if (list.length) { html.push('<ul>' + list.map(x => '<li>' + esc(x).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') + '</li>').join('') + '</ul>'); list = []; } };
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const line = raw.trim();
+    const line = lines[i].trim();
     if (!line) { flush(); continue; }
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) { flush(); continue; }
     if (/^\|.*\|$/.test(line) && i + 1 < lines.length && /^\|?[\s|:-]+\|?$/.test(lines[i + 1].trim())) {
       flush();
       const cells = value => value.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
@@ -844,17 +863,39 @@ function advisorText(text) {
   flush();
   return html.join('');
 }
+function advisorReviewSections(markdown) {
+  const headings = new Map([
+    ['best fit', ['best', 'Best fit', 'spark']],
+    ['why it fits', ['fit', 'Why it fits', 'check']],
+    ['eligibility and trade-offs', ['limits', 'Eligibility and trade-offs', 'shield']],
+    ['agent next step', ['next', 'Agent next step', 'arrow']]
+  ]);
+  const blocks = [];
+  let current = { key: 'review', title: 'Plan review', icon: 'book', lines: [] };
+  for (const line of String(markdown || '').split(/\r?\n/)) {
+    const match = line.trim().match(/^#{1,6}\s+(.+?)\s*#*$/);
+    const heading = match && headings.get(match[1].toLowerCase());
+    if (heading) {
+      if (current.lines.some(line => line.trim())) blocks.push(current);
+      current = { key: heading[0], title: heading[1], icon: heading[2], lines: [] };
+    } else current.lines.push(line);
+  }
+  if (current.lines.some(line => line.trim())) blocks.push(current);
+  return '<div class="advisor-review">' + blocks.map(block => {
+    const content = advisorText(block.lines.join('\n'));
+    return content ? '<section class="advisor-review-section advisor-review-' + block.key + '"><h3>' + icon(block.icon) + esc(block.title) + '</h3><div class="advisor-answer">' + content + '</div></section>' : '';
+  }).join('') + '</div>';
+}
 function advisorNeedsSummary(needs) {
   if (!needs) return '';
-  const goals = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
-  const labels = [['Entry age', `${needs.age} years`], ['Goal', goals[needs.goal] || needs.goal],
-    ['Sum assured', needs.sumAssured ? money(needs.sumAssured) : 'Not specified'], ['Policy term', needs.term ? `${needs.term} years` : 'Not specified'],
-    ['Budget ceiling', needs.annualBudget ? money(needs.annualBudget) : 'Not specified']];
-  return '<section class="advisor-needs-summary"><h3>Request reviewed</h3><div>' + labels.map(([label, value]) =>
-    '<div><span>' + esc(label) + '</span><strong>' + esc(value) + '</strong></div>').join('') + '</div>'
-    + (needs.benefits?.length ? '<p>Priorities: ' + needs.benefits.map(esc).join(' · ') + '</p>' : '') + '</section>';
+  const labels = [['Entry age', `${needs.age} years`], ['Goal', advisorGoals[needs.goal] || needs.goal],
+    ['Sum assured', needs.sumAssured == null ? 'Not specified' : money(needs.sumAssured)], ['Policy term', needs.term == null ? 'Not specified' : `${needs.term} years`],
+    ['Annual budget', needs.annualBudget == null ? 'Not specified' : money(needs.annualBudget)]];
+  return '<details class="advisor-needs-summary"><summary>Client criteria used</summary><dl>' + labels.map(([label, value]) =>
+    '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>'
+    + (needs.benefits?.length ? '<p>Priorities · ' + needs.benefits.map(key => esc(advisorPriorities[key] || key)).join(' · ') + '</p>' : '') + '</details>';
 }
-function advisorSourceLink(source, label, page) {
+function licSourceLink(source, label, page) {
   try {
     const url = new URL(source);
     if (url.protocol !== 'https:' || !(url.hostname === 'licindia.in' || url.hostname.endsWith('.licindia.in'))) return '';
@@ -863,51 +904,99 @@ function advisorSourceLink(source, label, page) {
   } catch { return ''; }
 }
 function advisorPlanCards(plans) {
-  const supportedCalculatorPlans = new Set(['714','715','720','721','733','736','745','883']);
-  const card = (plan, index) => {
+  if (!plans.length) return '';
+  const card = plan => {
     const code = String(plan.planNo || '').replace(/\D/g, '');
-    const sources = (plan.sources || []).slice(0, 3).map(source => advisorSourceLink(source.url, source.label)).filter(Boolean).join('');
-    return '<article class="advisor-plan-result"><div class="advisor-plan-title"><span>Plan match ' + (index + 1) + '</span><strong>' + esc(plan.planNo || '') + ' · ' + esc(plan.name) + '</strong><small>' + esc(plan.category || '') + ' · ' + esc(plan.uin || 'UIN not listed') + '</small></div>'
-      + '<p class="advisor-fit-card-copy">Review eligibility, benefits and exclusions in the linked LIC brochure. Premium is handled separately in the Premium calculator.</p>'
-      + (sources ? '<div class="advisor-source-links">' + sources + '</div>' : plan.brochure ? '<div class="advisor-source-links">' + advisorSourceLink(plan.brochure, 'Open LIC sales brochure') + '</div>' : '<p class="advisor-premium-note">No official LIC document is linked for this catalog record.</p>')
-      + (supportedCalculatorPlans.has(code) ? '<button type="button" class="secondary advisor-calc-link" data-calc-scheme="' + esc(plan.id) + '">Calculate this plan’s premium →</button>' : '') + '</article>';
+    const sources = (plan.sources || []).slice(0, 3).map(source => licSourceLink(source.url, source.label)).filter(Boolean).join('');
+    const documents = sources || licSourceLink(plan.brochure, 'Open LIC sales brochure');
+    const scheme = catalog.records.find(record => record.id === plan.id);
+    const planMeta = [plan.planNo && 'Plan ' + plan.planNo, plan.category, plan.uin].filter(Boolean).join(' · ');
+    return '<article class="advisor-plan-result"><div class="advisor-plan-title"><strong>' + esc(plan.name) + '</strong><small>' + esc(planMeta) + '</small></div>'
+      + (documents ? '<div class="advisor-source-links">' + documents + '</div>' : '<p class="detail-copy">No LIC document link is available for this record.</p>')
+      + (scheme ? '<div class="advisor-plan-actions"><button type="button" class="secondary" data-scheme="' + esc(plan.id) + '">' + icon('book') + 'View policy details</button>'
+        + (calculatorPlanOrder.includes(code) ? '<button type="button" class="secondary" data-calc-scheme="' + esc(plan.id) + '">' + icon('calculator') + 'Open calculator</button>' : '') + '</div>' : '') + '</article>';
   };
-  const top = plans.slice(0, 3).map(card).join('');
-  const more = plans.slice(3);
-  return '<section class="advisor-sources"><h3>Plan matches and LIC sources</h3><p class="advisor-premium-note">These matches are ranked for plan fit. No premium is calculated here; use the Premium calculator to check an estimate for a supported plan.</p>'
-    + top + (more.length ? '<details class="advisor-more-plans"><summary>Show ' + more.length + ' other catalog matches</summary>' + more.map((plan, i) => card(plan, i + 3)).join('') + '</details>' : '') + '</section>';
+  return '<details class="advisor-more-plans"><summary>Catalog plans considered (' + plans.length + ')</summary>'
+    + plans.map(card).join('') + '</details>';
 }
 function advisorSearchEvidence(answer) {
-  if (answer.searchStatus === 'not-configured') return '<section class="advisor-search-evidence"><strong>Live LIC search isn’t configured yet</strong><p>Add the Google Vertex Search project ID, data store ID, and API key to the Worker. The recommendation is based on the saved LIC catalog for now.</p></section>';
-  if (answer.searchStatus === 'unavailable') return '<section class="advisor-search-evidence"><strong>Live LIC search is temporarily unavailable</strong><p>The advisor used the saved LIC catalog. Check the Vertex AI Search Worker settings.</p></section>';
-  if (answer.searchStatus === 'no-results') return '<section class="advisor-search-evidence"><strong>No live LIC pages matched this request</strong><p>The advisor used the saved LIC catalog. Check that the Vertex data store has indexed LIC pages.</p></section>';
-  const results = (answer.searchResults || []).map(result => '<article><strong>' + esc(result.title || 'LIC source') + '</strong>'
-    + (result.snippet ? '<p>' + esc(result.snippet) + '</p>' : '') + advisorSourceLink(result.url, 'Open LIC source')).join('');
-  return '<section class="advisor-search-evidence"><strong>Live LIC sources</strong>' + (results || '<p>No official LIC result links were returned.</p>') + '</section>';
+  const links = (answer.searchResults || []).map(result => licSourceLink(result.url, result.title || 'Open LIC source')).filter(Boolean);
+  const reason = { 'unavailable': ' · Live search unavailable', 'no-results': ' · Live search found no matching pages' }[answer.searchStatus] || '';
+  return links.length
+    ? '<details class="advisor-more-plans"><summary>Live LIC sources (' + links.length + ')</summary><ul class="advisor-evidence-links">' + links.map(link => '<li>' + link + '</li>').join('') + '</ul></details>'
+    : '<p class="advisor-source-status">Source used · Saved LIC catalog' + esc(reason) + '</p>';
+}
+function advisorRecommendationEvidence(plan) {
+  if (!plan) return '';
+  const brochure = licSourceLink(plan.brochure, 'Open the LIC sales brochure');
+  const knownPlan = catalog.records.find(record => record.id === plan.id);
+  const facts = (plan.facts || []).map(fact => {
+    const source = licSourceLink(fact.source, fact.page ? 'LIC · Page ' + fact.page : 'LIC source', fact.page);
+    return source ? '<div><dt>' + esc(fact.label) + '</dt><dd>' + esc(fact.value) + '</dd><dd>' + source + '</dd></div>' : '';
+  }).filter(Boolean);
+  if (!facts.length && !brochure && !knownPlan) return '';
+  const edition = plan.brochureEdition;
+  const dates = edition?.from && (edition.to ? edition.from + ' to ' + edition.to : edition.from + ' onwards');
+  const guide = knownPlan ? '<button type="button" class="secondary" data-scheme="' + esc(knownPlan.id) + '">' + icon('book') + 'View policy details</button>' : '';
+  return '<section class="advisor-review-section advisor-plan-evidence"><h3>' + icon('book') + 'LIC facts for ' + esc(plan.name) + '</h3>'
+    + (edition?.applicability === 'historical' ? '<p class="catalog-warning">Historical brochure. Check which edition applies.</p>' : '')
+    + (dates ? '<p class="advisor-source-status">Selected brochure · ' + esc(dates) + '</p>' : '')
+    + (facts.length ? '<dl>' + facts.join('') + '</dl>' : '')
+    + '<div class="advisor-plan-actions">' + guide + brochure + '</div></section>';
 }
 function clearAdvisorAnswer() {
-  if (!advisorAnswer) return;
+  const needsUpdate = advisorAnswer || advisorError;
+  advisorError = '';
+  document.getElementById('advisor-error')?.remove();
+  if (!needsUpdate) return;
   advisorAnswer = null;
   const output = document.querySelector('#advisor-output');
-  if (output) output.innerHTML = '<div class="advisor-result-empty"><span class="advisor-result-mark">' + icon('spark') + '</span><strong>Review needs an update</strong><p>Your criteria changed. Run the review again to get an updated summary.</p></div>';
+  if (output) output.innerHTML = advisorStatus('Criteria updated', 'Run a new review to match the updated criteria.');
+}
+function advisorStatus(title, description, symbol = 'spark') {
+  return '<div class="advisor-result-empty" role="status"><span class="advisor-result-mark">' + icon(symbol) + '</span><strong>'
+    + esc(title) + '</strong><p>' + esc(description) + '</p></div>';
+}
+function advisorResult() {
+  if (advisorBusy) return advisorStatus('Reviewing LIC plans', 'Checking the client’s criteria against the available plan information.', 'clock');
+  if (advisorError) return advisorStatus('Review unavailable', 'See the message below the form and try again.');
+  if (!advisorAnswer) return advisorStatus('Ready to review', 'Enter the client’s age and goal to see the best fit, trade-offs and LIC sources.');
+  return advisorReviewSections(advisorAnswer.answer)
+    + '<div class="advisor-evidence">' + advisorRecommendationEvidence(advisorAnswer.recommendedPlan) + advisorPlanCards(advisorAnswer.plans || [])
+    + advisorSearchEvidence(advisorAnswer) + advisorNeedsSummary(advisorAnswer.needs) + '</div>';
 }
 function advisorPage() {
-  const goalNames = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
-  const benefits = [['guaranteed-benefit','Guaranteed benefits'],['periodic-payout','Periodic payouts'],['lifelong-cover','Lifelong cover'],['child-benefit','Child focused benefits'],['retirement-income','Retirement income'],['low-premium-cover','Lower-cost life cover'],['unit-linked-growth','Unit-linked investment option']];
-  return heading('Plan advisor', 'Find the LIC plan that best matches the customer’s needs.', '<button class="secondary" data-page="schemes">Browse plans</button>')
-    + `<section class="advisor-privacy"><span class="advisor-privacy-icon">${icon('shield')}</span><div><strong>Plan fit first</strong><p>The advisor compares customer needs with saved LIC plan facts and, when configured, official LIC search results. It does not calculate premiums. Use the separate Premium calculator when you’re ready to estimate payment amounts.</p></div></section>
-      <div class="advisor-layout"><section class="panel advisor-form-card"><h2>Client need</h2><p class="detail-copy">Enter general criteria only. Do not type identifying information.</p>
-        <div class="advisor-fields"><label>Entry age (years)<input id="advisor-age" type="number" min="0" max="100" value="${esc(advisorInput.age)}" placeholder="e.g. 32"></label>
-          <label>Primary goal<select id="advisor-goal">${Object.entries(goalNames).map(([value,label]) => `<option value="${value}" ${advisorInput.goal === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-          <label>Desired sum assured (₹), optional<input id="advisor-sum" type="number" min="0" max="1000000000" value="${esc(advisorInput.sumAssured)}" placeholder="e.g. 1000000"></label>
-          <label>Preferred policy term (years), optional<input id="advisor-term" type="number" min="1" max="100" value="${esc(advisorInput.term)}" placeholder="e.g. 20"></label>
-          <label>Annual budget ceiling (₹), optional<input id="advisor-budget" type="number" min="0" max="1000000000" value="${esc(advisorInput.annualBudget)}" placeholder="e.g. 30000"><small>Used as a customer constraint; premium is checked separately.</small></label></div>
-        <h2 class="advisor-subhead">What matters most?</h2><div class="advisor-benefits">${benefits.map(([value,label]) => `<label><input type="checkbox" data-advisor-benefit="${value}" ${advisorInput.benefits.includes(value) ? 'checked' : ''}>${label}</label>`).join('')}</div>
-        <button class="primary advisor-submit" type="button" data-action="advisor-run" ${advisorBusy ? 'disabled' : ''}>${advisorBusy ? 'Searching plans and reviewing…' : 'Find suitable LIC plans'}</button>
-        ${advisorError ? `<p class="advisor-error" role="alert">${esc(advisorError)}</p>` : ''}
-        <p class="advisor-disclaimer">This is an informational aid, not an LIC quote or financial advice. Verify eligibility, benefits and exclusions with the linked official brochure and LIC. Check premium separately in the Premium calculator.</p>
-      </section><section class="panel advisor-results"><div class="advisor-result-head"><span class="category-tag">AI plan review</span><h2>Best plan fit</h2><p class="detail-copy">A concise recommendation based on the customer’s needs, with trade-offs and LIC sources.</p></div>
-        <div id="advisor-output">${advisorAnswer ? advisorNeedsSummary(advisorAnswer.needs) + `<div class="advisor-answer">${advisorText(advisorAnswer.answer)}</div>` + advisorSearchEvidence(advisorAnswer) + advisorPlanCards(advisorAnswer.plans || []) : '<div class="advisor-result-empty"><span class="advisor-result-mark">✦</span><strong>Your plan review will appear here</strong><p>Enter the customer’s needs and the advisor will search the current LIC catalog.</p></div>'}</div>
+  return heading('Plan advisor', 'Review LIC plans against the client’s goals and eligibility.', '<button class="secondary" data-page="schemes">Browse policy schemes</button>')
+    + `<div class="advisor-layout">
+      <form class="panel advisor-form-card" id="advisor-form" aria-labelledby="advisor-form-title">
+        <header class="advisor-panel-head"><span class="advisor-result-mark">${icon('users')}</span><div><h2 id="advisor-form-title">Client criteria</h2>
+          <p>Use general details. Leave out names and policy numbers.</p></div></header>
+        <fieldset class="advisor-form-body" ${advisorBusy ? 'disabled' : ''}>
+          <div class="advisor-fields">
+            <label>Entry age (years)<input id="advisor-age" type="number" min="0" max="100" required value="${esc(advisorInput.age)}" placeholder="e.g. 32"></label>
+            <label>Primary goal<select id="advisor-goal">${Object.entries(advisorGoals).map(([value,label]) => `<option value="${value}" ${advisorInput.goal === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+          </div>
+          <details class="advisor-options" ${advisorInput.sumAssured || advisorInput.term || advisorInput.annualBudget ? 'open' : ''}>
+            <summary>Coverage, term and budget <small>Optional</small></summary>
+            <div class="advisor-fields">
+              <label>Sum assured (₹)<input id="advisor-sum" type="number" min="0" max="1000000000" step="any" value="${esc(advisorInput.sumAssured)}" placeholder="e.g. 1000000"></label>
+              <label>Policy term (years)<input id="advisor-term" type="number" min="1" max="100" value="${esc(advisorInput.term)}" placeholder="e.g. 20"></label>
+              <label>Annual budget (₹)<input id="advisor-budget" type="number" min="0" max="1000000000" step="any" value="${esc(advisorInput.annualBudget)}" placeholder="e.g. 30000"></label>
+            </div>
+          </details>
+          <details class="advisor-options" ${advisorInput.benefits.length ? 'open' : ''}>
+            <summary>Benefit priorities <small>Optional</small></summary>
+            <div class="advisor-benefits" role="group" aria-label="Benefit priorities">${Object.entries(advisorPriorities).map(([value,label]) => `<label><input type="checkbox" data-advisor-benefit="${value}" ${advisorInput.benefits.includes(value) ? 'checked' : ''}>${label}</label>`).join('')}</div>
+          </details>
+          <button class="primary advisor-submit" type="submit">${icon('spark')}${advisorBusy ? 'Reviewing plans…' : 'Review LIC plans'}</button>
+        </fieldset>
+        ${advisorError ? `<p id="advisor-error" class="advisor-error" tabindex="-1" role="alert">${esc(advisorError)}</p>` : ''}
+      </form>
+      <section class="panel advisor-results" aria-labelledby="advisor-review-title">
+        <header class="advisor-panel-head"><span class="advisor-result-mark">${icon('spark')}</span><div><h2 id="advisor-review-title" tabindex="-1">AI plan review</h2>
+          <p>Plan fit, trade-offs and what to verify with LIC.</p></div></header>
+        <div id="advisor-output">${advisorResult()}</div>
+        <p class="advisor-disclaimer">Confirm eligibility, benefits and exclusions in the LIC brochure. Use the Premium calculator separately for an estimate.</p>
       </section></div>`;
 }
 function schemesPage() {
@@ -928,18 +1017,36 @@ function schemesPage() {
       <select id="scheme-status" aria-label="${schemeText('Plan status')}">${['Listed', 'Withdrawn', 'All'].map(s => `<option value="${s}" ${schemeStatus === s ? 'selected' : ''}>${schemeText(s)}</option>`).join('')}</select></div>
       <div id="scheme-results">${schemeResults()}</div>`;
 }
+function policyFactGrid(facts) {
+  return `<dl class="policy-facts">${facts.map(f => `<div><dt>${esc(schemeText(f.label))}</dt>
+    <dd>${esc(schemeText(f.value))}${f.page ? licSourceLink(f.source, schemeText('Brochure page') + ' ' + Number(f.page), f.page) : ''}</dd></div>`).join('')}</dl>`;
+}
+function policyPremiumExamples(examples) {
+  if (!examples.length) return '';
+  const columns = ['Age', 'Term', 'Pay term', 'Sum assured', 'Mode', 'Premium', 'Source'];
+  return `<details class="brochure-data"><summary>${schemeText('Published premium examples')} (${examples.length})</summary>
+    <p class="detail-copy">${schemeText('Sample scenarios from the brochure. Confirm the client’s premium with LIC.')}</p>
+    <div class="table-scroll" tabindex="0"><table><thead><tr>${columns.map(label => `<th scope="col">${schemeText(label)}</th>`).join('')}</tr></thead>
+    <tbody>${examples.map(e => `<tr><td>${esc(e.age)}</td><td>${esc(e.term)}</td><td>${esc(e.pay ?? '—')}</td><td>${money(e.sumAssured)}</td><td>${esc(e.frequency)}</td><td>${money(e.premium)}</td><td>${licSourceLink(e.source, schemeText('Brochure page') + ' ' + Number(e.page), e.page)}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
+function policyTopics(sections, pattern) {
+  const topics = new Map();
+  for (const section of sections) {
+    const title = String(section.heading || '').replace(/^\s*(?:\d+|[A-Z]|[IVX]+)\.\s*/, '').trim();
+    if (pattern.test(title) && section.excerpt && !topics.has(title.toLowerCase())) topics.set(title.toLowerCase(), { ...section, title });
+    if (topics.size === 4) break;
+  }
+  return [...topics.values()].map(section => `<details class="brochure-data"><summary>${esc(schemeText(section.title))}</summary>
+    <p lang="en">${esc(section.excerpt)}</p>${licSourceLink(section.source, schemeText('Brochure page') + ' ' + Number(section.page), section.page)}</details>`).join('');
+}
 function brochureData(r) {
-  const examples = r.premiumExamples || [], illustrations = r.benefitIllustrations || [];
-  const source = (url, page) => `<a href="${esc(url)}#page=${Number(page)}" target="_blank" rel="noopener noreferrer">Brochure page ${Number(page)}</a>`;
+  const illustrations = r.benefitIllustrations || [];
+  const source = (url, page) => licSourceLink(url, schemeText('Brochure page') + ' ' + Number(page), page);
   const profile = r.brochureProfile || {};
   return `${r.selectedBrochure ? `<p class="detail-copy">${r.brochureApplicability === 'historical' ? 'Historical sales brochure' : 'Selected sales brochure'} · ${esc(r.selectedBrochure.from || 'Date not stated')}${r.selectedBrochure.to ? ' to ' + esc(r.selectedBrochure.to) : ' onwards'} · <a href="${esc(r.selectedBrochure.url)}" target="_blank" rel="noopener noreferrer">Open PDF</a></p>` : ''}
     ${(profile.fields || []).length ? `<details class="brochure-data"><summary>Brochure facts (${profile.fields.length})</summary><dl class="detail-list">${profile.fields.map(f => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)} ${source(f.source, f.page)}</dd></div>`).join('')}</dl></details>` : ''}
     ${(profile.sections || []).length ? `<details class="brochure-data"><summary>Brochure sections (${profile.sections.length})</summary>${profile.sections.map(s => `<h4>${esc(s.heading)}</h4><p class="detail-copy">${esc(s.excerpt)}</p>${source(s.source, s.page)}`).join('')}</details>` : ''}
     ${(profile.tables || []).length ? `<details class="brochure-data"><summary>Published factor tables (${profile.tables.length})</summary>${profile.tables.map(t => `<h4>${esc(t.heading)}</h4><div class="table-scroll"><table><thead><tr><th>Row</th>${t.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(row => `<tr>${row.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${source(t.source, t.page)}`).join('')}</details>` : ''}
-    ${examples.length ? `<details class="brochure-data"><summary>Published premium examples (${examples.length})</summary>
-    <p class="detail-copy">Examples apply to the stated age, term and sum assured.</p>
-    <div class="table-scroll"><table><thead><tr><th>Age</th><th>Term</th><th>Pay term</th><th>Sum assured</th><th>Mode</th><th>Premium</th><th>Source</th></tr></thead>
-    <tbody>${examples.map(e => `<tr><td>${esc(e.age)}</td><td>${esc(e.term)}</td><td>${esc(e.pay ?? '—')}</td><td>${money(e.sumAssured)}</td><td>${esc(e.frequency)}</td><td>${money(e.premium)}</td><td>${source(e.source, e.page)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     ${illustrations.map((i, index) => `<details class="brochure-data"><summary>Benefit illustration ${index + 1} · age ${esc(i.age)}</summary>
       <dl class="detail-list">${[['Age',i.age],['Policy term',i.term],['Paying term',i.pay],['Mode',i.frequency],['Channel',i.channel],['Sum assured',i.sumAssured ? money(i.sumAssured) : null],['Base premium',i.basePremium ? money(i.basePremium) : null]].map(([k,v]) => `<div><dt>${k}</dt><dd>${esc(v ?? '—')}</dd></div>`).join('')}</dl>
       ${source(i.source, i.page)}
@@ -949,34 +1056,80 @@ function openScheme(id) {
   const r = catalog.records.find(x => x.id === id);
   if (!r) return;
   selectedId = null; if (overlay.hidden) lastFocus = document.activeElement;
+  const drawer = overlay.querySelector('.drawer');
+  drawer.classList.add('policy-drawer');
   document.querySelector('.drawer-head > span').textContent = schemeText('POLICY SCHEME DETAILS');
-  document.querySelector('#drawer-content').innerHTML = `<div class="drawer-person"><span class="stat-icon purple">${icon('book')}</span>
-    <span class="category-tag">${esc(schemeText(r.category))}</span></div><h2 id="drawer-title">${esc(r.name)}</h2>
-    <button class="primary scheme-link" data-calc-scheme="${esc(r.id)}">${icon('calculator')}${schemeText('Calculate premium')}</button>
-    <button class="secondary scheme-link" data-compare-add="${esc(r.id)}">${schemeText('Compare plan')}</button>
-    ${r.planNo && ['Unit Linked','Pension','Health Insurance'].includes(r.category) ? `<button class="secondary scheme-link" data-nav-plan="${esc(r.planNo)}">${icon('trend')}View fund NAV</button>` : ''}
-    <dl class="detail-list"><div><dt>${schemeText('Plan number')}</dt><dd>${esc(r.planNo || schemeText('Not listed'))}</dd></div>
-    <div><dt>UIN</dt><dd>${esc(r.uin || schemeText('Not listed'))}</dd></div><div><dt>${schemeText('Listing status')}</dt><dd>${esc(schemeText(r.status))}</dd></div>
-    ${r.archive ? `<div><dt>${schemeText('Archive')}</dt><dd>${esc(r.archive)}</dd></div>` : ''}</dl>
-    ${catalog.warnings?.some(w => w.startsWith(r.id + ':')) ? `<p class="catalog-warning">${schemeText('Some details could not be refreshed. Check the official listing and documents.')}</p>` : ''}
-    <h3>${schemeText('How it works')}</h3><p class="detail-copy">${esc(schemeText(r.status === 'Withdrawn' ? explanations.Withdrawn : explanations[r.category] || 'Check the official policy document for this version.'))}</p>
-    <h3>${schemeText('Key policy facts')}</h3>
-    ${r.facts.length ? `<dl class="detail-list">${r.facts.map(f => `<div><dt>${esc(schemeText(f.label))}</dt><dd>${esc(schemeText(f.value))}</dd></div>`).join('')}</dl>`
-      : `<p class="detail-copy">${schemeText('Structured facts are unavailable for this version. Review the official documents below.')}</p>`}
-    ${r.factSource ? `<a class="drawer-link" href="${esc(r.factSource)}" target="_blank" rel="noopener noreferrer">${schemeText('Source for extracted facts')}</a>` : ''}
-    ${r.eligibilityFacts?.length ? `<h3>${schemeText('Eligibility and limits')}</h3>
-      <dl class="detail-list">${r.eligibilityFacts.map(f => `<div><dt>${esc(schemeText(f.label))}</dt><dd>${esc(schemeText(f.value))}</dd></div>`).join('')}</dl>
-      <p class="detail-copy">${schemeText('Limits may vary by plan option. Check the brochure for the full conditions.')}</p>
-      <a class="drawer-link" href="${esc(r.eligibilitySource)}" target="_blank" rel="noopener noreferrer">${schemeText('Source for eligibility')}</a>` : ''}
-    ${brochureData(r)}
-    <h3>${schemeLocale === 'hi' ? 'आधिकारिक दस्तावेज़' : 'Official documents'}</h3>
-    ${r.documents.length ? `<ul class="document-list">${r.documents.map(d => `<li><a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.label)}</a></li>`).join('')}</ul>` : `<p class="detail-copy">${schemeText('No document links were extracted.')}</p>`}
-    <a class="drawer-link" href="${esc(r.productUrl || r.listUrl)}" target="_blank" rel="noopener noreferrer">${schemeText('Open LIC listing')}</a>
-    ${r.archiveUrl ? `<a class="drawer-link" href="${esc(r.archiveUrl)}" target="_blank" rel="noopener noreferrer">${schemeText('Open withdrawal archive')}</a>` : ''}
-    ${state.cloud ? `<button class="secondary" data-action="scheme-history" data-id="${esc(r.id)}">${schemeText('View change history')}</button><div id="scheme-history"></div>` : ''}
-    <p class="detail-copy">${schemeText('Benefits and eligibility depend on the applicable policy version. Confirm terms in the official document.')}</p>
-    ${schemeLocale === 'hi' ? '<p class="detail-copy">LIC के योजना नाम, निकाले गए पॉलिसी तथ्य और दस्तावेज़ शीर्षक मूल स्रोत के अनुसार दिखाए जाते हैं। अंतिम शर्तों की पुष्टि आधिकारिक LIC दस्तावेज़ से करें।</p>' : ''}`;
-  overlay.hidden = false; document.querySelector('#close-drawer').focus();
+  const text = label => esc(schemeText(label));
+  const facts = r.facts || [];
+  const profile = r.brochureProfile?.fields || [];
+  const excerpts = r.brochureProfile?.sections || [];
+  const eligibility = r.eligibilityFacts || [];
+  const benefits = facts.filter(f => /^(death|maturity)\b/i.test(f.label))
+    .concat(profile.filter(f => /^(sum assured on (death|maturity)|bonus type)$/i.test(f.label)));
+  const premiumFacts = profile.filter(f => /^(mode of premium payment|premium pay(?:ing|ment) term|premium payment modes?)$/i.test(f.label));
+  const conditions = facts.filter(f => !/^(death|maturity)\b/i.test(f.label));
+  const examples = r.premiumExamples || [];
+  const riders = r.planningRules?.riders || [];
+  const historical = r.status === 'Withdrawn' || r.brochureApplicability === 'historical';
+  const canCalculate = !historical && calculatorPlanOrder.includes(String(r.planNo || '').replace(/\D/g, ''));
+  const explanation = r.status === 'Withdrawn' ? explanations.Withdrawn : explanations[r.category];
+  const documents = (r.documents || []).map(d => licSourceLink(d.url, d.label)).filter(Boolean);
+  const hasReferences = r.selectedBrochure || profile.length || r.brochureProfile?.sections?.length ||
+    r.brochureProfile?.tables?.length || r.benefitIllustrations?.length;
+  const factSource = licSourceLink(r.factSource, schemeText('Source for extracted facts'));
+  const benefitTopics = policyTopics(excerpts, /^(death benefit|maturity benefit|survival benefit|participation in profits)\b/i);
+  const conditionTopics = policyTopics(excerpts, /^(exclusions|suicide exclusion|surrender|loan|settlement option)\b/i);
+  const sections = [
+    ['benefits', 'What this plan offers', (benefits.length ? policyFactGrid(benefits) + factSource : '') +
+      (benefits.length || benefitTopics ? benefitTopics
+        : `<p>${text('No plan-specific benefit details have been extracted. See the official documents for this version.')}</p>`)],
+    ['eligibility', 'Eligibility and limits', eligibility.length
+      ? policyFactGrid(eligibility) + `<p>${text('Limits may vary by plan option. Check the brochure for the full conditions.')}</p>` +
+        licSourceLink(r.eligibilitySource, schemeText('Source for eligibility'))
+      : `<p>${text('Eligibility details are unavailable for this version. Check the LIC brochure before advising the client.')}</p>`],
+    ['premiums', 'Premiums and riders', (premiumFacts.length ? policyFactGrid(premiumFacts) : '') +
+      (riders.length ? `<h4>${text('Available riders in the brochure')}</h4><ul class="policy-riders">${riders.map(rider =>
+        `<li>${esc(rider.label)}${rider.uin ? ` <small>${esc(rider.uin)}</small>` : ''}</li>`).join('')}</ul>
+        <p>${text('Check the brochure for rider conditions and exclusions.')}</p>` : '') +
+      policyPremiumExamples(examples) +
+      (!premiumFacts.length && !riders.length && !examples.length
+        ? `<p>${text('No premium examples or rider details have been extracted for this version. See the official documents.')}</p>` : '')],
+    ['conditions', 'Conditions to explain', (conditions.length ? policyFactGrid(conditions) + factSource : '') + conditionTopics +
+      `<p>${text('Confirm coverage, exclusions and the effect of stopping payments in the policy document.')}</p>
+        <h4>${text('Client discussion checklist')}</h4><ul class="policy-checklist">
+          <li>${text('Confirm the client’s age, life-cover needs, desired term and budget.')}</li>
+          <li>${text('Discuss when benefits are paid and which amounts depend on bonuses or other conditions.')}</li>
+          <li>${text('Confirm the premium, payment frequency, rider eligibility and exclusions with LIC before the client decides.')}</li>
+        </ul>`],
+    ['sources', 'Official documents', `<p>${text('Benefits and eligibility depend on the applicable policy version. Confirm terms in the official document.')}</p>
+      ${documents.length ? `<ul class="policy-documents">${documents.map(link => `<li>${link}</li>`).join('')}</ul>` : `<p>${text('No document links were extracted.')}</p>`}
+      <div class="policy-source-actions">${licSourceLink(r.productUrl || r.listUrl, schemeText('Open LIC listing'))}
+      ${licSourceLink(r.archiveUrl, schemeText('Open withdrawal archive'))}</div>
+      ${hasReferences ? `<details class="brochure-data"><summary>${text('Brochure reference material')}</summary>${brochureData(r)}</details>` : ''}
+      ${state.cloud ? `<button type="button" class="secondary" data-action="scheme-history" data-id="${esc(r.id)}">${text('View change history')}</button><div id="scheme-history"></div>` : ''}`]
+  ];
+  document.querySelector('#drawer-content').innerHTML = `<article class="policy-guide" lang="${schemeLocale}">
+    <header class="policy-identity"><div class="policy-classification"><span class="stat-icon purple">${icon('book')}</span>
+      <span class="category-tag">${text(r.category)}</span>${r.status ? `<span class="status ${historical ? 'wait' : 'good'}">${text(r.status)}</span>` : ''}</div>
+      <h2 id="drawer-title">${esc(r.name)}</h2>
+      <dl class="policy-ids">${r.planNo ? `<div><dt>${text('Plan number')}</dt><dd>${esc(r.planNo)}</dd></div>` : ''}
+      ${r.uin ? `<div><dt>UIN</dt><dd>${esc(r.uin)}</dd></div>` : ''}
+      ${r.archive ? `<div><dt>${text('Archive')}</dt><dd>${esc(r.archive)}</dd></div>` : ''}</dl>
+      <p>${text(explanation || 'Check the official policy document for this version.')}</p>
+      <div class="policy-actions">
+        ${canCalculate ? `<button type="button" class="primary" data-calc-scheme="${esc(r.id)}">${icon('calculator')}${text('Calculate premium')}</button>` : ''}
+        <button type="button" class="secondary" data-compare-add="${esc(r.id)}">${text('Compare plan')}</button>
+        ${r.planNo && ['Unit Linked','Pension','Health Insurance'].includes(r.category) ? `<button type="button" class="secondary" data-nav-plan="${esc(r.planNo)}">${icon('trend')}${text('View fund NAV')}</button>` : ''}
+      </div></header>
+    ${historical ? `<p class="catalog-warning"><strong>${text(r.status === 'Withdrawn' ? 'Withdrawn' : 'Historical brochure')}</strong> · ${text('Check the brochure dates against the client’s policy issue date.')}</p>` : ''}
+    ${catalog.warnings?.some(w => w.startsWith(r.id + ':')) ? `<p class="catalog-warning">${text('Some details could not be refreshed. Check the official listing and documents.')}</p>` : ''}
+    <nav class="policy-jumps" aria-label="${text('POLICY SCHEME DETAILS')}">${sections.map(([key,label]) =>
+      `<button type="button" class="secondary" data-policy-jump="${key}">${text(key === 'eligibility' ? 'Eligibility' : label)}</button>`).join('')}</nav>
+    ${sections.map(([key,label,body]) => `<section class="policy-section" aria-labelledby="policy-${key}"><h3 id="policy-${key}" tabindex="-1">${text(label)}</h3>${body}</section>`).join('')}
+    </article>`;
+  overlay.hidden = false;
+  drawer.scrollTop = 0;
+  document.querySelector('#close-drawer').focus({ preventScroll: true });
 }
 async function refreshCatalog() {
   try {
@@ -1181,6 +1334,7 @@ function openPayment(id) {
 function closePayment() {
   scanRun++; navHistoryId++; scanPending = []; scanText = '';
   overlay.hidden = true; selectedId = null;
+  overlay.querySelector('.drawer').classList.remove('policy-drawer');
   if (lastFocus?.isConnected) lastFocus.focus();
 }
 async function gmailAction() {
@@ -1234,6 +1388,13 @@ document.addEventListener('click', async e => {
   if (entry) { openActivity(entry.dataset.entry); return; }
   const scheme = e.target.closest('[data-scheme]');
   if (scheme) { openScheme(scheme.dataset.scheme); return; }
+  const policyJump = e.target.closest('[data-policy-jump]');
+  if (policyJump) {
+    const section = document.getElementById('policy-' + policyJump.dataset.policyJump);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView({ block: 'start' });
+    return;
+  }
   const clientPage = e.target.closest('[data-client-page]');
   if (clientPage) { await openClient(clientPage.dataset.clientPage, Number(clientPage.dataset.offset)); return; }
   const client = e.target.closest('[data-client]');
@@ -1250,15 +1411,6 @@ document.addEventListener('click', async e => {
   const row = e.target.closest('[data-payment]');
   if (row) { openPayment(row.dataset.payment); return; }
   const action = e.target.closest('[data-action]')?.dataset.action;
-  if (action === 'advisor-run') {
-    const age = advisorInput.age.trim() === '' ? NaN : Number(advisorInput.age);
-    if (!Number.isInteger(age) || age < 0 || age > 100) { advisorError = 'Enter an entry age from 0 to 100 years.'; render(); return; }
-    advisorBusy = true; advisorError = ''; advisorAnswer = null; render();
-    try { advisorAnswer = await api('/api/advisor/recommend', advisorInput); }
-    catch (error) { advisorError = error.message; }
-    finally { advisorBusy = false; render(); }
-    return;
-  }
   if (action === 'guide-dismiss') { closeWelcomeGuide(); return; }
   if (action === 'guide-open') {
     const guide = document.querySelector('#welcome-guide');
@@ -1376,6 +1528,22 @@ document.addEventListener('change', e => {
   if (e.target.id === 'scheme-status') { schemeStatus = e.target.value; schemePage = 1; document.querySelector('#scheme-results').innerHTML = schemeResults(); }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'advisor-form') {
+    e.preventDefault();
+    if (advisorBusy) return;
+    advisorBusy = true; advisorError = ''; advisorAnswer = null;
+    render();
+    try { advisorAnswer = await api('/api/advisor/recommend', advisorInput); }
+    catch (error) { advisorError = error.message; }
+    finally {
+      advisorBusy = false;
+      if (page === 'advisor') {
+        render();
+        document.getElementById(advisorError ? 'advisor-error' : 'advisor-review-title')?.focus();
+      }
+    }
+    return;
+  }
   if (e.target.id === 'client-entry-form') {
     e.preventDefault();
     const form = e.target, button = form.querySelector('[type="submit"]');
@@ -1414,7 +1582,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'advisor-sum') advisorInput.sumAssured = e.target.value;
   if (e.target.id === 'advisor-term') advisorInput.term = e.target.value;
   if (e.target.id === 'advisor-budget') advisorInput.annualBudget = e.target.value;
-  if (['advisor-age', 'advisor-sum', 'advisor-term', 'advisor-budget'].includes(e.target.id)) { clearAdvisorAnswer(); advisorError = ''; }
+  if (['advisor-age', 'advisor-sum', 'advisor-term', 'advisor-budget'].includes(e.target.id)) clearAdvisorAnswer();
   if (e.target.id === 'compare-search') {
     compareQuery = e.target.value;
     document.querySelector('#compare-matches').innerHTML = compareMatchesHtml();
@@ -1443,13 +1611,17 @@ document.addEventListener('input', e => {
   }
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'advisor-goal') { advisorInput.goal = e.target.value; clearAdvisorAnswer(); advisorError = ''; }
+  if (e.target.id === 'advisor-goal') { advisorInput.goal = e.target.value; clearAdvisorAnswer(); }
   if (e.target.matches('[data-advisor-benefit]')) {
     const benefit = e.target.dataset.advisorBenefit;
     advisorInput.benefits = e.target.checked ? [...new Set([...advisorInput.benefits, benefit])] : advisorInput.benefits.filter(value => value !== benefit);
-    clearAdvisorAnswer(); advisorError = '';
+    clearAdvisorAnswer();
   }
 });
+document.addEventListener('invalid', e => {
+  const details = e.target.closest('#advisor-form .advisor-options');
+  if (details) details.open = true;
+}, true);
 searchInput.addEventListener('input', () => {
   clearTimeout(globalSearchTimer);
   globalSearchId++;
@@ -1479,7 +1651,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !overlay.hidden) closePayment();
   if (e.key === 'Escape' && !document.querySelector('#welcome-guide').hidden) closeWelcomeGuide();
   if (e.key === 'Tab' && !overlay.hidden) {
-    const focusable = [...overlay.querySelectorAll('button:not(:disabled), a[href], summary, input:not([type="hidden"]), select, textarea')];
+    const focusable = [...overlay.querySelectorAll('button:not(:disabled), a[href], summary, input:not([type="hidden"]), select, textarea, [tabindex="0"]')]
+      .filter(element => element.getClientRects().length);
     const first = focusable[0], last = focusable[focusable.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }

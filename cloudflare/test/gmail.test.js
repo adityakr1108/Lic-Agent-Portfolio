@@ -208,6 +208,10 @@ test('payments deduplicate identical commission rows across emails but keep sepa
     assert.equal(repeated.messageId, 'bill-b');
     assert.equal(result.entries.find(entry => entry.fields.reportDueDate === '28/08/2025').duplicateReportCount, undefined);
     assert.equal(result.entries.find(entry => entry.fields.branchCode === '999').duplicateReportCount, undefined);
+    const defaultOrder = await portfolioRoute(new Request('https://app.example/api/portfolio/activity'), env, agent);
+    assert.deepEqual((await defaultOrder.json()).entries.map(entry => entry.id), ['other-branch', 'duplicate-b', 'next-period']);
+    const recentOrder = await portfolioRoute(new Request('https://app.example/api/portfolio/activity?sort=newest'), env, agent);
+    assert.deepEqual((await recentOrder.json()).entries.map(entry => entry.id), ['other-branch', 'next-period', 'duplicate-b']);
   } finally { db.db.close(); }
 });
 
