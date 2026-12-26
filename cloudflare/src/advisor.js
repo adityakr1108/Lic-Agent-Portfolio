@@ -1,4 +1,5 @@
 import { appSession } from './auth.js';
+import { providerRiderFieldMatches, validatePremiumInputs } from '../../public/premium-plan-rules.js';
 
 const reply = (value, status = 200) => Response.json(value, {
   status,
@@ -125,21 +126,11 @@ const externalCalculatorPlans = {
   '721': 'lic-new-moneyback-25-years-721', '733': 'lic-jeevan-lakshya-733', '736': 'lic-jeevan-labh-736',
   '745': 'lic-jeevan-umang-745', '883': 'lic-jeevan-utsav-single-premium-plan-883'
 };
-const externalCalculatorRiders = {
-  '714': ['adbd', 'term', 'pwb'], '715': ['adbd', 'term'], '720': ['adbd', 'term'], '721': ['adbd', 'term'],
-  '733': ['adbd', 'term'], '736': ['adbd', 'term', 'pwb'], '745': ['adbd', 'term', 'pwb'], '883': ['adbd', 'term']
-};
-const externalCalculatorTerms = {
-  '714': { min: 12, max: 35 }, '715': { min: 15, max: 35 }, '720': { allowed: [20] },
-  '721': { allowed: [25] }, '733': { min: 13, max: 25 }, '736': { allowed: [16, 21, 25] }
-};
-
 async function calculatePlanEstimate(needs, planNo) {
   const code = String(planNo || '').replace(/\D/g, '');
   const slug = externalCalculatorPlans[code];
-  if (!slug || !Number.isInteger(needs.age) || !Number.isFinite(needs.sumAssured) || needs.sumAssured <= 0) return null;
-  if ((code === '745' && ![15, 20, 25, 30].includes(needs.calculatorPeriod))
-    || (code === '883' && (!Number.isInteger(needs.calculatorPeriod) || needs.calculatorPeriod < 7 || needs.calculatorPeriod > 17))) return null;
+  const providerFailure = (errorCode, error) => ({ providerFailure: { errorCode, error } });
+  if (!slug) return providerFailure('unsupported-plan', 'That plan is not supported by the premium calculator.');
   const pageUrl = 'https://www.licpremiumcalculator.in/' + slug;
   const endpoint = 'https://www.licpremiumcalculator.in/ajax/' + slug;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -152,14 +143,14 @@ async function calculatePlanEstimate(needs, planNo) {
       if (page.status === 429 || page.status >= 500) {
         if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
         console.warn('Premium calculator page returned HTTP ' + page.status + ' for plan ' + code);
-        return null;
+        return providerFailure('provider-unavailable', 'The calculator provider returned HTTP ' + page.status + ' while loading Plan ' + code + '. Try again shortly.');
       }
-      if (!page.ok) { console.warn('Premium calculator page returned HTTP ' + page.status + ' for plan ' + code); return null; }
+      if (!page.ok) { console.warn('Premium calculator page returned HTTP ' + page.status + ' for plan ' + code); return providerFailure('provider-page-http', 'The calculator provider returned HTTP ' + page.status + ' while loading Plan ' + code + '.'); }
       stage = 'provider-page-response';
       const html = await page.text();
       if (typeof html !== 'string' || !html.trim()) {
         console.warn('Premium calculator returned an empty page for plan ' + code);
-        return null;
+        return providerFailure('provider-empty-page', 'The calculator provider returned an empty page for Plan ' + code + '. Try again shortly.');
       }
       stage = 'provider-page-parse';
       const attr = (tag, name) => typeof tag === 'string'
@@ -182,7 +173,7 @@ async function calculatePlanEstimate(needs, planNo) {
       if (!csrfToken || !cookies) {
         if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
         console.warn('Premium calculator session tokens were not found for plan ' + code);
-        return null;
+        return providerFailure('provider-session-missing', 'The calculator provider did not supply a usable session token for Plan ' + code + '. Try again shortly.');
       }
 
       // Validate against the provider's current term choices when its form
@@ -210,18 +201,13 @@ async function calculatePlanEstimate(needs, planNo) {
         const periodField = periodSelect && attr('<select ' + periodSelect[1] + '>', 'name');
         if (!periodField || !/^[a-z][a-z0-9_]*$/i.test(periodField)) {
           console.warn('Premium calculator period input was not found for plan ' + code);
-          return null;
+          return providerFailure('provider-period-input-missing', 'The calculator provider page for Plan ' + code + ' is missing its premium period input. The provider form may have changed.');
         }
         formFields[periodField] = String(needs.calculatorPeriod);
       }
       if (code === '714') Object.assign(formFields, { adbd: '0', fage: needs.proposerAge == null ? '' : String(needs.proposerAge) });
       else if (needs.proposerAge != null) formFields.fage = String(needs.proposerAge);
       const selectedRiders = needs.riders || {};
-      const riderPatterns = {
-        adbd: /(?:AD\s*(?:&|and)\s*DB|accidental.{0,35}(?:death|disability))/i,
-        term: /term\s+(?:assurance\s+)?rider/i,
-        pwb: /(?:\bPWB\b|premium\s+waiver)/i
-      };
       const riderInputs = [...html.matchAll(/<input\b[^>]*type=["']checkbox["'][^>]*>/gi)].map(([, tag]) => {
         const name = attr(tag, 'name'), id = attr(tag, 'id');
         if (!name) return null;
@@ -237,12 +223,13 @@ async function calculatePlanEstimate(needs, planNo) {
         }
         return { name, value: attr(tag, 'value') || '1', label: label.replace(/<[^>]*>/g, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ') };
       }).filter(Boolean);
-      for (const [key, pattern] of Object.entries(riderPatterns)) {
+      for (const key of ['adbd', 'term', 'pwb']) {
         if (!selectedRiders[key]) continue;
-        const input = riderInputs.find(item => pattern.test(item.label) || pattern.test(item.name));
+        const input = riderInputs.find(item => providerRiderFieldMatches(key, item.name, item.label));
         if (!input) {
           console.warn('Requested rider input was not found for plan ' + code + ': ' + key);
-          return null;
+          const riderLabel = ({ adbd: 'AD & DB', term: 'Term', pwb: 'PWB' })[key];
+          return providerFailure('provider-rider-input-missing', 'The calculator provider page for Plan ' + code + ' did not expose the ' + riderLabel + ' rider input. Deselect that rider and try again, or open the provider calculator to confirm availability.');
         }
         formFields[input.name] = input.value;
       }
@@ -257,13 +244,13 @@ async function calculatePlanEstimate(needs, planNo) {
       if (response.status === 419 || response.status === 429 || response.status >= 500) {
         if (attempt === 0) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
         console.warn('Premium calculator API returned HTTP ' + response.status + ' for plan ' + code);
-        return null;
+        return providerFailure('provider-unavailable', 'The calculator provider returned HTTP ' + response.status + ' for Plan ' + code + '. Try again shortly.');
       }
-      if (!response.ok) { console.warn('Premium calculator API returned HTTP ' + response.status + ' for plan ' + code); return null; }
+      if (!response.ok) { console.warn('Premium calculator API returned HTTP ' + response.status + ' for plan ' + code); return providerFailure('provider-api-http', 'The calculator provider returned HTTP ' + response.status + ' for Plan ' + code + '.'); }
       stage = 'provider-estimate-response';
       const result = await response.json();
       const data = result?.success === true && String(result?.data?.planCode) === code ? result.data : null;
-      if (!data) { console.warn('Premium calculator returned an unexpected response for plan ' + code); return null; }
+      if (!data) { console.warn('Premium calculator returned an unexpected response for plan ' + code); return providerFailure('provider-response-unrecognized', 'The calculator provider returned a response that did not match Plan ' + code + '.'); }
       const amountKeys = ['yearlyPremium', 'halfYearlyPremium', 'quarterlyPremium', 'monthlyPremium', 'singlePremium', 'totalPaidPremium'];
       const hasAmount = amountKeys.some(key => data[key] != null && Number.isFinite(Number(data[key])) && Number(data[key]) >= 0);
       // LICPremiumCalculator.in reports the selected Term Rider as `isTermRider`
@@ -276,7 +263,7 @@ async function calculatePlanEstimate(needs, planNo) {
         || (needs.riders?.term && !termRiderIncluded)
         || (needs.riders?.pwb && data.isPwbOpted !== true)) {
         console.warn('Premium calculator response did not match inputs for plan ' + code);
-        return null;
+        return providerFailure('provider-response-mismatch', 'The calculator provider returned figures that do not match the age, term, sum assured, or rider choices entered for Plan ' + code + '. Check the inputs and retry.');
       }
       const amountOrNull = key => data[key] != null && Number.isFinite(Number(data[key])) && Number(data[key]) >= 0 ? Number(data[key]) : null;
       return { provider: 'LICPremiumCalculator.in', planCode: code, age: Number(data.age ?? needs.age), term: data.term != null && Number.isFinite(Number(data.term)) ? Number(data.term) : needs.term,
@@ -299,7 +286,7 @@ async function calculatePlanEstimate(needs, planNo) {
         const errorName = typeof error?.name === 'string' ? error.name.slice(0, 40) : 'Error';
         const errorMessage = typeof error?.message === 'string' ? error.message.replace(/[\r\n\t]+/g, ' ').slice(0, 120) : '';
         console.warn('Premium calculator ' + stage + ' failed for plan ' + code + ' (' + errorName + (errorMessage ? ': ' + errorMessage : '') + ')');
-        return null;
+        return providerFailure('provider-request-failed', 'The calculator provider request failed at stage ' + stage + ' (' + errorName + (errorMessage ? ': ' + errorMessage : '') + '). Try again shortly.');
       }
       await new Promise(resolve => setTimeout(resolve, 300));
     }
@@ -330,23 +317,12 @@ export async function premiumCalculatorRoute(request, env) {
     term: input.riders?.term === true,
     pwb: input.riders?.pwb === true
   };
-  const termRule = externalCalculatorTerms[planCode];
-  const invalidTerm = termRule && (!Number.isInteger(term)
-    || (termRule.allowed ? !termRule.allowed.includes(term) : term < termRule.min || term > termRule.max));
-  const unsupportedRider = Object.entries(riders).some(([key, enabled]) => enabled && !externalCalculatorRiders[planCode]?.includes(key));
-  if (termRule && invalidTerm) {
-    const allowed = termRule.allowed ? termRule.allowed.join(', ') + ' years' : termRule.min + ' to ' + termRule.max + ' years';
-    return reply({ error: 'Plan ' + planCode + ' accepts policy terms of ' + allowed + '. Enter a supported term.' }, 400);
-  }
-  if (!externalCalculatorPlans[planCode] || !Number.isInteger(age) || age < 0 || age > 100
-    || !Number.isFinite(sumAssured) || sumAssured <= 0 || sumAssured > 1000000000
-    || (planCode === '745' && ![15, 20, 25, 30].includes(calculatorPeriod))
-    || (planCode === '883' && (!Number.isInteger(calculatorPeriod) || calculatorPeriod < 7 || calculatorPeriod > 17))
-    || unsupportedRider || (riders.pwb && (!Number.isInteger(proposerAge) || proposerAge < 18 || proposerAge > 100))) {
-    return reply({ error: 'Enter valid age, sum assured, and the required plan term or period.' }, 400);
-  }
+  const validationError = validatePremiumInputs({ planCode, age, sumAssured, term, calculatorPeriod, proposerAge, riders });
+  if (validationError) return reply({ error: validationError, code: 'invalid-plan-input' }, 400);
   const estimate = await calculatePlanEstimate({ age, sumAssured, term, calculatorPeriod, proposerAge, riders }, planCode);
-  if (!estimate) return reply({ error: 'The independent calculator did not return a matching estimate. Check the inputs or try again later.' }, 502);
+  if (estimate?.validationError) return reply({ error: estimate.validationError, code: 'provider-plan-limits' }, 400);
+  if (estimate?.providerFailure) return reply({ error: estimate.providerFailure.error, code: estimate.providerFailure.errorCode }, 502);
+  if (!estimate) return reply({ error: 'The calculator could not process this request. Please check the inputs and retry.', code: 'calculator-no-result' }, 502);
   return reply({ estimate });
 }
 

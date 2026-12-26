@@ -1,3 +1,5 @@
+import { premiumPlanRules, validatePremiumInputs } from './premium-plan-rules.js';
+
 const plans = [
   { code: '714', name: 'New Endowment Plan', slug: 'lic-new-endowment-714', minSum: 200000, termMin: 12, termMax: 35, riders: ['adbd', 'term', 'pwb'] },
   { code: '715', name: 'New Jeevan Anand', slug: 'lic-jeevan-anand-715', minSum: 200000, termMin: 15, termMax: 35, riders: ['adbd', 'term'] },
@@ -63,11 +65,18 @@ function estimateHtml(estimate) {
 
 function renderCalculator(root, result = '', error = '', busy = false) {
   const plan = plans.find(item => item.code === selectedCode);
+  const rules = plan && premiumPlanRules[plan.code];
+  const ageText = rules ? (rules.maxAgeByPeriod ? 'Entry age ' + rules.minAge + '–' + Object.entries(rules.maxAgeByPeriod).map(([period, max]) => max + ' years (PPT ' + period + ')').join(', ')
+    : 'Entry age ' + rules.minAge + (rules.maxAge != null ? '–' + rules.maxAge : '+') + ' years') : '';
+  const sumStepText = rules?.sumBands?.length ? rules.sumBands.map(band => '₹' + band.min.toLocaleString('en-IN') + (Number.isFinite(band.max) ? '–₹' + band.max.toLocaleString('en-IN') : '+') + ': ₹' + band.step.toLocaleString('en-IN') + ' steps').join('; ') : '';
+  const planLimitText = plan ? ageText + ' · Minimum sum assured ₹' + rules.minSum.toLocaleString('en-IN')
+    + (rules.terms ? ' · Terms ' + (rules.terms.allowed ? rules.terms.allowed.join(', ') : rules.terms.min + '–' + rules.terms.max) + ' years' : '')
+    + (rules.periods ? ' · ' + (plan.code === '745' ? 'Premium-paying terms ' : 'Guaranteed-addition periods ') + rules.periods.join(', ') + ' years' : '') : '';
   const body = plan ? '<section class="panel premium-calc-form-panel"><button class="secondary premium-calc-back" type="button" data-calc-back>← All plan calculators</button>'
     + '<div class="premium-calc-selected"><span class="category-tag">Plan ' + plan.code + '</span><h2>' + plan.name + '</h2><p>Enter the customer’s details to request an estimate.</p></div>'
     + '<form id="premium-calc-form"><div class="premium-calc-fields">'
-    + '<label>Entry age (years)<input name="age" type="number" min="0" max="100" step="1" value="' + esc(inputValues.age) + '" required></label>'
-    + '<label>Basic sum assured (₹)<input name="sumAssured" type="number" min="' + plan.minSum + '" max="1000000000" step="1" value="' + esc(inputValues.sumAssured) + '" required></label>'
+    + '<label>Entry age (years)<input name="age" type="number" min="' + rules.minAge + '" max="' + (rules.maxAge || 100) + '" step="1" value="' + esc(inputValues.age) + '" required></label>'
+    + '<label>Basic sum assured (₹)<input name="sumAssured" type="number" min="' + plan.minSum + '" step="1" value="' + esc(inputValues.sumAssured) + '" required></label>'
     + (plan.code === '745' || plan.code === '883'
       ? '<label>' + (plan.code === '745' ? 'Premium-paying term (years)' : 'Guaranteed-addition period (years)') + '<select name="calculatorPeriod" required><option value="">Select period</option>'
         + (plan.code === '745' ? [15,20,25,30] : [7,8,9,10,11,12,13,14,15,16,17]).map(value => '<option value="' + value + '"' + (String(value) === inputValues.calculatorPeriod ? ' selected' : '') + '>' + value + ' years</option>').join('') + '</select></label>'
@@ -76,7 +85,7 @@ function renderCalculator(root, result = '', error = '', busy = false) {
         : '<input name="term" type="number" min="' + (plan.termMin || 1) + '" max="' + (plan.termMax || 100) + '" step="1" value="' + esc(inputValues.term) + '" required>')
         + (plan.termMin ? '<small>Plan ' + plan.code + ' accepts terms from ' + plan.termMin + ' to ' + plan.termMax + ' years.</small>' : '') + '</label>')
     + (plan.riders.includes('pwb') ? '<label class="premium-calc-proposer-age">Proposer age (required for PWB)<input name="proposerAge" type="number" min="18" max="100" step="1" value="' + esc(inputValues.proposerAge) + '"></label>' : '')
-    + '</div><fieldset class="premium-calc-riders"><legend>Optional riders</legend>'
+    + '</div><p class="premium-calc-limits">' + esc(planLimitText) + (rules.maxMaturityAge ? ' · Maturity age up to ' + rules.maxMaturityAge : '') + (plan.code === '745' ? ' · Sum assured increments: ' + esc(sumStepText) : (plan.code === '733' || plan.code === '736' || plan.code === '883' ? ' · Sum assured increments: ' + esc(sumStepText) : '')) + ' · Values are independent-calculator guidance; LIC confirms final eligibility.</p><fieldset class="premium-calc-riders"><legend>Optional riders</legend>'
     + [['adbd','riderAdbd','AD & DB Rider'],['term','riderTerm','Term Rider'],['pwb','riderPwb','PWB Rider']].map(([key, field, label]) => '<label class="premium-calc-rider-option' + (plan.riders.includes(key) ? '' : ' is-unavailable') + '"><input type="checkbox" name="' + field + '" ' + (inputValues[field] ? 'checked' : '') + (plan.riders.includes(key) ? '' : ' disabled') + '> ' + label + (plan.riders.includes(key) ? '' : ' <small>Not offered for this plan</small>') + '</label>').join('') + '</fieldset>'
     + '<button class="primary" type="submit" ' + (busy ? 'disabled' : '') + '>' + (busy ? 'Calculating…' : 'Calculate premium') + '</button>'
     + (error ? '<p class="advisor-error" role="alert">' + esc(error) + ' <a href="https://www.licpremiumcalculator.in/' + plan.slug + '" target="_blank" rel="noopener noreferrer">Open this calculator directly</a></p>' : '') + '</form></section>'
@@ -111,11 +120,12 @@ export function bindCalculator(root, api) {
     inputValues.riderAdbd = Boolean(inputValues.riderAdbd);
     inputValues.riderTerm = Boolean(inputValues.riderTerm);
     inputValues.riderPwb = Boolean(inputValues.riderPwb);
-    if (inputValues.riderPwb && !inputValues.proposerAge) { error = 'Enter the proposer age when selecting the PWB rider.'; paint(); return; }
     const body = { age: inputValues.age, sumAssured: inputValues.sumAssured, term: inputValues.term, calculatorPeriod: inputValues.calculatorPeriod,
       proposerAge: inputValues.proposerAge, planCode: selectedCode, riders: { adbd: inputValues.riderAdbd, term: inputValues.riderTerm, pwb: inputValues.riderPwb } };
     for (const key of ['age', 'sumAssured', 'term', 'calculatorPeriod', 'proposerAge'])
       body[key] = body[key] === undefined || body[key] === '' ? null : Number(body[key]);
+    const validationError = validatePremiumInputs({ ...body, riders: body.riders });
+    if (validationError) { error = validationError; paint(); return; }
     busy = true; result = ''; error = ''; paint();
     try {
       const response = await api('/api/premium-calculator/estimate', body);
