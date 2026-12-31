@@ -27,7 +27,7 @@ async function authorized(request, env) {
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
 }
-async function portfolioGet(request, env, agent) {
+async function portfolioGet(request, env, agent, ctx) {
   const url = new URL(request.url);
   const privateRead = request.method === 'GET' && /^\/api\/portfolio\/(?:activity|summary|clients)(?:\/|$)/.test(url.pathname);
   const redisUrl = String(env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
@@ -47,7 +47,24 @@ async function portfolioGet(request, env, agent) {
       }
     } catch { /* Revision lookup is optional; D1 remains available. */ }
   }
-  const cacheKey = 'policymitra:portfolio:v9:' + agentTag + ':' + revision + ':' + url.pathname + url.search;
+  const cacheKey = 'policymitra:portfolio:v10:' + agentTag + ':' + revision + ':' + url.pathname + url.search;
+  // Cache API entries are local to a Cloudflare location. Redis remains the shared fallback.
+  let edgeKey;
+  const edge = typeof caches !== 'undefined' ? caches.default : null;
+  if (privateRead && redisUrl && redisToken && revisionKnown && edge) {
+    try {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(cacheKey));
+      const hash = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+      edgeKey = new Request(url.origin + '/__portfolio_cache/' + hash);
+      const hit = await edge.match(edgeKey);
+      if (hit) return json(JSON.parse(await open(env, await hit.text(), cacheKey)));
+    } catch { /* Continue to the shared cache. */ }
+  }
+  const saveEdge = cipher => {
+    if (!edgeKey) return;
+    const write = edge.put(edgeKey, new Response(cipher, { headers: { 'Cache-Control': 'public, max-age=300' } })).catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(write);
+  };
   if (privateRead && redisUrl && redisToken && revisionKnown) {
     try {
       const cached = await fetch(redisUrl + '/get/' + encodeURIComponent(cacheKey), {
@@ -56,6 +73,7 @@ async function portfolioGet(request, env, agent) {
       const cipher = cached.ok ? (await cached.json()).result : null;
       if (typeof cipher === 'string') {
         const value = JSON.parse(await open(env, cipher, cacheKey));
+        saveEdge(cipher);
         return json(value);
       }
     } catch { /* Use D1 when Redis is unavailable or a cached value cannot be opened. */ }
@@ -66,6 +84,7 @@ async function portfolioGet(request, env, agent) {
       const value = await response.clone().json();
       if (value.indexing) return response;
       const cipher = await seal(env, JSON.stringify(value), cacheKey);
+      saveEdge(cipher);
       await fetch(redisUrl, {
         method: 'POST', signal: AbortSignal.timeout(2000),
         headers: { Authorization: 'Bearer ' + redisToken, 'Content-Type': 'application/json' },
@@ -105,7 +124,7 @@ export default {
       if (url.pathname === '/api/advisor/recommend') return await advisorRoute(request, env);
       if (url.pathname === '/api/premium-calculator/estimate') return await premiumCalculatorRoute(request, env);
       if (url.pathname.startsWith('/api/portfolio/')) {
-        return await portfolioGet(request, env, await session(request, env));
+        return await portfolioGet(request, env, await session(request, env), ctx);
       }
       if (url.pathname.startsWith('/auth/') || url.pathname.startsWith('/api/gmail/')) {
         const response = await gmailRoute(request, env, ctx);

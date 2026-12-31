@@ -79,9 +79,13 @@ const activeJoin = `FROM portfolio_entries e JOIN gmail_reports r ON r.email=e.a
 const activeWhere = `e.generation=COALESCE(p.active_generation,0) AND r.report_type IN ('Commission bill','Premium due list')`;
 
 export async function paymentIndexPending(db, agent) {
-  return Boolean(await one(db, `SELECT 1 AS pending ${activeJoin}
-    LEFT JOIN payment_activity_index x ON x.agent_id=e.agent_id AND x.entry_id=e.id
-    WHERE e.agent_id=? AND ${activeWhere} AND x.group_key IS NULL LIMIT 1`, agent));
+  const state = await one(db, 'SELECT done FROM payment_backfill_state WHERE id=1');
+  if (!state?.done) return true;
+  return Boolean(await one(db, `SELECT 1 AS pending FROM payment_activity_index x
+    JOIN portfolio_entries e ON e.agent_id=x.agent_id AND e.id=x.entry_id
+    JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
+    LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
+    WHERE x.agent_id=? AND x.group_key IS NULL AND ${activeWhere} LIMIT 1`, agent));
 }
 
 export async function indexedPaymentPage(env, agent, sort, offset, reportType = '', size = 5) {
@@ -140,13 +144,23 @@ export async function indexedPaymentPage(env, agent, sort, offset, reportType = 
 // Existing entries are indexed incrementally through the queue after deployment.
 export async function dispatchPaymentIndexes(env) {
   if (!env.GMAIL_QUEUE || !await queueDispatchReady(env)) return;
-  await stmt(env.DB, `INSERT OR IGNORE INTO payment_activity_index(agent_id,entry_id)
-    SELECT e.agent_id,e.id ${activeJoin}
-    LEFT JOIN payment_activity_index x ON x.agent_id=e.agent_id AND x.entry_id=e.id
-    WHERE ${activeWhere} AND x.entry_id IS NULL LIMIT 100`).run();
+  const state = await one(env.DB, 'SELECT revision,done FROM payment_backfill_state WHERE id=1');
+  if (state && !state.done) {
+    const result = await stmt(env.DB, `INSERT OR IGNORE INTO payment_activity_index(agent_id,entry_id)
+      SELECT e.agent_id,e.id ${activeJoin}
+      LEFT JOIN payment_activity_index x ON x.agent_id=e.agent_id AND x.entry_id=e.id
+      WHERE ${activeWhere} AND x.entry_id IS NULL LIMIT 100`).run();
+    if ((result.meta?.changes ?? 100) < 100) {
+      // An import may have activated while the scan ran. Keep the backfill dirty in that case.
+      await stmt(env.DB, 'UPDATE payment_backfill_state SET done=1 WHERE id=1 AND revision=?', state.revision).run();
+    }
+  }
   const now = Date.now();
-  const jobs = await all(env.DB, `SELECT dispatch_id FROM payment_activity_index
-    WHERE group_key IS NULL AND dispatched_at<? LIMIT 20`, now - 600000);
+  const jobs = await all(env.DB, `SELECT x.dispatch_id FROM payment_activity_index x
+    JOIN portfolio_entries e ON e.agent_id=x.agent_id AND e.id=x.entry_id
+    JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
+    LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
+    WHERE x.group_key IS NULL AND x.dispatched_at<? AND ${activeWhere} LIMIT 20`, now - 600000);
   if (!jobs.length) return;
   const ids = JSON.stringify(jobs.map(j => j.dispatch_id));
   await stmt(env.DB, `UPDATE payment_activity_index SET dispatched_at=?
