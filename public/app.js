@@ -70,6 +70,7 @@ let portfolio = { summary: null, clients: [], drafts: [], settings: null, histor
 let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let portfolioLoadingPage = null;
+let upcomingOffset = 0;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -560,11 +561,28 @@ const portfolioFields = [
   ['sumAssured', 'Sum assured (INR)'], ['status', 'Policy status']
 ];
 function upcomingTable(rows) {
-  return '<section class="panel"><div class="panel-head"><div><h2>Upcoming premiums</h2><p>Due in the next 30 days or in the current due month, up to 50 records</p></div></div>'
-    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Policy</th><th>Due date</th><th>Premium</th><th>Status</th></tr></thead><tbody>'
-      + rows.map(p => '<tr tabindex="0" role="button" data-client="' + esc(p.clientId) + '"><td>' + esc(p.policyNumber) + '</td><td>' + esc(p.dueDate || (p.dueMonth ? p.dueMonth + ' (month)' : '—')) + '</td><td>'
-        + (p.premiumAmount ? money(p.premiumAmount) : '—') + '</td><td>' + esc(p.status || 'Not recorded') + '</td></tr>').join('')
-      + '</tbody></table></div>' : '<div class="empty">No recorded due dates or due months in this period.</div>') + '</section>';
+  const summary = portfolio.summary || {};
+  const fact = (label, value) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value || 'Not recorded') + '</dd></div>';
+  return '<section class="panel"><div class="panel-head"><div><h2>Upcoming premiums</h2><p>Due in the next 30 days or in the current due month</p></div></div>'
+    + (rows.length ? '<div class="upcoming-grid">' + rows.map(p =>
+      '<article class="upcoming-card"><header><div><span class="upcoming-caption">Client</span><h3>' + esc(p.clientName || 'Name not recorded') + '</h3></div>'
+      + '<button class="text-button" data-client="' + esc(p.clientId) + '">View client ' + icon('arrow') + '</button></header>'
+      + '<dl class="upcoming-facts">' + fact('Policy number', p.policyNumber) + fact('FUP · Due month', p.dueMonth)
+      + fact('Due date', p.dueDate) + fact('Premium', p.premiumAmount != null && p.premiumAmount !== '' ? money(p.premiumAmount) : '')
+      + fact('Payment mode', p.frequency) + fact('Status', p.status) + '</dl>'
+      + '<footer class="upcoming-contact">' + (contactLinks(p) || '<span>Contact details not recorded</span>')
+      + '<button class="text-button" data-client="' + esc(p.clientId) + '">' + (p.phone || p.email ? 'Edit contact' : 'Add contact') + '</button></footer></article>'
+    ).join('') + '</div>' : '<div class="empty">No recorded due dates or due months in this period.</div>')
+    + '<div class="upcoming-pagination">'
+    + (summary.upcomingOffset > 0 ? '<button class="secondary" data-action="upcoming-prev">Previous</button>' : '')
+    + (summary.upcomingNextOffset != null ? '<button class="secondary" data-action="upcoming-next">Next</button>' : '') + '</div></section>';
+}
+function contactLinks(client) {
+  const phone = String(client.phone || '').trim(), email = String(client.email || '').trim();
+  return (phone && /^\+?[\d ()-]{7,20}$/.test(phone)
+    ? '<a href="tel:' + esc(phone.replace(/[^+\d]/g, '')) + '">Call ' + esc(phone) + '</a>' : '')
+    + (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      ? '<a href="mailto:' + esc(encodeURIComponent(email)) + '">Email ' + esc(email) + '</a>' : '');
 }
 function privacySettings() {
   const s = portfolio.settings;
@@ -600,7 +618,7 @@ async function loadPortfolio(offset = 0) {
   render();
   try {
     let update = {};
-    if (['overview', 'payments'].includes(activePage)) update.summary = await api('/api/portfolio/summary');
+    if (activePage === 'overview') update.summary = await api('/api/portfolio/summary?upcomingOffset=' + upcomingOffset);
     if (activePage === 'payments') {
       const activityOffset = portfolio.activityOffset || 0;
       let scanOffset = activityOffset, result;
@@ -656,7 +674,10 @@ async function openClient(id, offset = 0) {
     document.querySelector('.drawer-head > span').textContent = 'CLIENT PORTFOLIO';
     document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(c.clientName) + '</h2>'
       + '<p>Client ID · ' + esc(c.clientId || 'Not recorded') + '</p>'
-      + (c.email ? '<p>Email · ' + esc(c.email) + '</p>' : '') + (c.phone ? '<p>Phone · ' + esc(c.phone) + '</p>' : '')
+      + '<div class="upcoming-contact">' + (contactLinks(c) || '<span>Contact details not recorded</span>') + '</div>'
+      + '<details class="contact-editor"' + (!c.email && !c.phone ? ' open' : '') + '><summary>Edit contact details</summary>'
+      + '<form id="client-contact-form" data-client-id="' + esc(c.id) + '"><label>Phone<input name="phone" type="tel" value="' + esc(c.phone || '') + '"></label>'
+      + '<label>Email<input name="email" type="email" value="' + esc(c.email || '') + '"></label><button type="submit" class="secondary">Save contact</button></form></details>'
       + c.policies.map(p => {
         const details = { ...p };
         for (const a of history.entries.filter(a => a.policyNumber === p.policyNumber)) {
@@ -1412,6 +1433,10 @@ document.addEventListener('click', async e => {
   if (action === 'clients-prev' || action === 'clients-next') {
     await loadPortfolio(Math.max(0, portfolio.offset + (action === 'clients-next' ? 20 : -20)));
   }
+  if (action === 'upcoming-prev' || action === 'upcoming-next') {
+    upcomingOffset = action === 'upcoming-next' ? portfolio.summary?.upcomingNextOffset ?? upcomingOffset : Math.max(0, upcomingOffset - 5);
+    await loadPortfolio();
+  }
   if (action === 'activity-prev' || action === 'activity-next') {
     const history = portfolio.activityHistory || [];
     if (action === 'activity-next' && portfolio.activityNextOffset != null) {
@@ -1487,6 +1512,18 @@ document.addEventListener('change', e => {
   if (e.target.id === 'scheme-status') { schemeStatus = e.target.value; schemePage = 1; document.querySelector('#scheme-results').innerHTML = schemeResults(); }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'client-contact-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]'), id = form.dataset.clientId;
+    button.disabled = true;
+    try {
+      await api('/api/portfolio/clients/' + encodeURIComponent(id), Object.fromEntries(new FormData(form)));
+      await openClient(id);
+      if (page === 'overview') await loadPortfolio();
+      toast('Contact details saved.');
+    } catch (error) { toast(error.message); button.disabled = false; }
+    return;
+  }
   if (e.target.id === 'advisor-form') {
     e.preventDefault();
     if (advisorBusy) return;

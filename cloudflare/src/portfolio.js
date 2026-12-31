@@ -574,10 +574,21 @@ export async function portfolioRoute(request, env, agent) {
       (SELECT COUNT(*) FROM client_policies WHERE agent_id=?) AS policies,
       (SELECT COUNT(*) FROM client_policies WHERE agent_id=? AND ((due_date>=? AND due_date<=?) OR (due_date IS NULL AND due_month=?))) AS upcoming,
       (SELECT COUNT(*) FROM portfolio_drafts WHERE agent_id=? AND state='pending') AS drafts`, agent, agent, agent, today, end, month, agent);
-    const rows = await all(env.DB, `SELECT id,client_id,data_cipher,due_date,due_month FROM client_policies WHERE agent_id=?
-      AND ((due_date>=? AND due_date<=?) OR (due_date IS NULL AND due_month=?)) ORDER BY COALESCE(due_date,due_month) LIMIT 50`, agent, today, end, month);
-    const upcoming = await Promise.all(rows.map(async p => ({ id: p.id, clientId: p.client_id, ...JSON.parse(await open(env, p.data_cipher, 'policy:' + agent + ':' + p.id)) })));
-    return reply({ ...counts, dueWithin30Days: upcoming });
+    if (url.searchParams.get('countsOnly') === '1') return reply(counts);
+    const offset = Math.max(0, Math.min(1000000, Math.floor(Number(url.searchParams.get('upcomingOffset')) || 0)));
+    const rows = await all(env.DB, `SELECT p.id,p.client_id,p.data_cipher,c.profile_cipher
+      FROM client_policies p JOIN clients c ON c.agent_id=p.agent_id AND c.id=p.client_id
+      WHERE p.agent_id=? AND ((p.due_date>=? AND p.due_date<=?) OR (p.due_date IS NULL AND p.due_month=?))
+      ORDER BY COALESCE(p.due_date,p.due_month),p.id LIMIT 6 OFFSET ?`, agent, today, end, month, offset);
+    const upcoming = [];
+    for (const p of rows.slice(0, 5)) {
+      const policy = JSON.parse(await open(env, p.data_cipher, 'policy:' + agent + ':' + p.id));
+      const client = JSON.parse(await open(env, p.profile_cipher, 'client:' + agent + ':' + p.client_id));
+      upcoming.push({ ...policy, id: p.id, clientId: p.client_id, clientName: client.clientName || '',
+        phone: client.phone || '', email: client.email || '' });
+    }
+    return reply({ ...counts, dueWithin30Days: upcoming, upcomingOffset: offset,
+      upcomingNextOffset: rows.length > 5 ? offset + 5 : null });
   }
   if (path === '/api/portfolio/clients' && request.method === 'GET') {
     const words = tokens(url.searchParams.get('q') || '');
@@ -608,6 +619,22 @@ export async function portfolioRoute(request, env, agent) {
     return reply(await clientActivity(env, agent, activityMatch[1], offset));
   }
   const clientMatch = path.match(/^\/api\/portfolio\/clients\/([a-f0-9-]{36})$/);
+  if (clientMatch && request.method === 'POST') {
+    let input;
+    try { input = await body(request); } catch { return reply({ error: 'Invalid contact details.' }, 400); }
+    const email = text(input.email, 254), phone = text(input.phone, 30);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply({ error: 'Enter a valid email address.' }, 400);
+    if (phone && !/^\+?[\d ()-]{7,20}$/.test(phone)) return reply({ error: 'Enter a valid phone number.' }, 400);
+    const row = await one(env.DB, 'SELECT profile_cipher FROM clients WHERE agent_id=? AND id=?', agent, clientMatch[1]);
+    if (!row) return reply({ error: 'Client not found.' }, 404);
+    const profile = JSON.parse(await open(env, row.profile_cipher, 'client:' + agent + ':' + clientMatch[1]));
+    profile.email = email;
+    profile.phone = phone;
+    await stmt(env.DB, 'UPDATE clients SET profile_cipher=?,updated_at=? WHERE agent_id=? AND id=?',
+      await seal(env, JSON.stringify(profile), 'client:' + agent + ':' + clientMatch[1]), Date.now(), agent, clientMatch[1]).run();
+    await invalidatePortfolioCache(env, agent);
+    return reply({ saved: true });
+  }
   if (clientMatch && request.method === 'GET') {
     const client = await clientDetail(env, agent, clientMatch[1]);
     return client ? reply(client) : reply({ error: 'Client not found.' }, 404);

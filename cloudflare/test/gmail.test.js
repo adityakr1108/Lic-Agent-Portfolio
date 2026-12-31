@@ -85,6 +85,44 @@ test('refresh migrations queue both premium due and commission reports', () => {
   } finally { db.db.close(); }
 });
 
+test('upcoming premiums include client contact details and paginate without inventing due dates', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com', month = new Date().toISOString().slice(0, 7);
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    const client = db.db.prepare('INSERT INTO clients(agent_id,id,identity_hash,profile_cipher,updated_at) VALUES (?,?,?,?,0)');
+    const policy = db.db.prepare('INSERT INTO client_policies(agent_id,id,client_id,policy_hash,data_cipher,due_month,updated_at) VALUES (?,?,?,?,?,?,0)');
+    const ids = [];
+    for (let i = 0; i < 7; i++) {
+      const clientId = crypto.randomUUID(), policyId = crypto.randomUUID();
+      ids.push(clientId);
+      const profile = { clientName: 'Sample ' + i, phone: '9876543210', email: 'sample@example.com' };
+      const fields = { policyNumber: String(123456780 + i), dueMonth: month, premiumAmount: '500', frequency: 'Qly' };
+      client.run(agent, clientId, 'identity-' + i, await seal(env, JSON.stringify(profile), 'client:' + agent + ':' + clientId));
+      policy.run(agent, policyId, clientId, 'policy-' + i, await seal(env, JSON.stringify(fields), 'policy:' + agent + ':' + policyId), month);
+    }
+    const summary = async offset => (await portfolioRoute(new Request('https://app.example/api/portfolio/summary?upcomingOffset=' + offset), env, agent)).json();
+    const first = await summary(0), second = await summary(first.upcomingNextOffset);
+    assert.equal(first.upcoming, 7);
+    assert.equal(first.dueWithin30Days.length, 5);
+    assert.equal(second.dueWithin30Days.length, 2);
+    assert.equal(second.upcomingNextOffset, null);
+    assert.equal(first.dueWithin30Days[0].phone, '9876543210');
+    assert.equal(first.dueWithin30Days[0].email, 'sample@example.com');
+    assert.ok(first.dueWithin30Days[0].clientName);
+    assert.equal(first.dueWithin30Days[0].dueMonth, month);
+    assert.equal(first.dueWithin30Days[0].dueDate, undefined);
+    const update = fields => new Request('https://app.example/api/portfolio/clients/' + ids[0], {
+      method: 'POST', headers: { Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' }, body: JSON.stringify(fields) });
+    assert.equal((await portfolioRoute(update({ phone: '123', email: '' }), env, agent)).status, 400);
+    assert.equal((await portfolioRoute(update({ phone: '9876500000', email: 'new@example.com' }), env, agent)).status, 200);
+    const details = await (await portfolioRoute(new Request('https://app.example/api/portfolio/clients/' + ids[0]), env, agent)).json();
+    assert.equal(details.phone, '9876500000');
+    assert.equal(details.email, 'new@example.com');
+    assert.equal(details.clientName, 'Sample 0');
+  } finally { db.db.close(); }
+});
+
 test('report status follows automatic import progress', () => {
   assert.equal(reportImportStatus({ reviewed: 0, import_state: 'done' }), 'Processed');
   assert.equal(reportImportStatus({ import_state: 'pending' }), 'Processing');
