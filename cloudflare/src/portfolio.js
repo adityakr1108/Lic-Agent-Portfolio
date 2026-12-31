@@ -1,6 +1,7 @@
 import { seal, open, indexKey, indexHash } from './vault.js';
 import { activityFields, isClientActivity, clientActivityFields } from './report-tables.js';
 import { scanCandidates } from './scan-parser.js';
+import { sendPaymentEmail } from './payment-email.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -394,6 +395,9 @@ export async function portfolioRoute(request, env, agent) {
   const url = new URL(request.url), path = url.pathname;
   if (!agent || !await one(env.DB, 'SELECT id FROM agents WHERE id=?', agent)) return reply({ error: 'Sign in first.' }, 401);
   if (request.method === 'POST' && (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio')) return reply({ error: 'Invalid request origin.' }, 403);
+  if (path === '/api/portfolio/payment-email' && request.method === 'POST') {
+    return sendPaymentEmail(request, env);
+  }
   if (path === '/api/portfolio/clients/scan' && request.method === 'POST') {
     if (Number(request.headers.get('content-length') || 0) > 70000) return reply({ error: 'Scan text is too large.' }, 413);
     const raw = await request.text();

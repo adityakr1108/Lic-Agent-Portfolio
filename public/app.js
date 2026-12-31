@@ -1,6 +1,6 @@
 import { recognizeImage } from './scanner.js';
 import { calculatorPage, bindCalculator, selectCalculatorScheme } from './premium-calculator.js';
-import { paymentEmailDraft, paymentEmailLink } from './client-email.js';
+import { paymentEmailDraft } from './client-email.js';
 import { clientLookupOptions, clientLookupValues } from './client-lookup.js';
 
 const paths = {
@@ -73,6 +73,7 @@ let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let portfolioLoadingPage = null;
 let paymentEmailContext = null;
+let paymentEmailRequestId = '', paymentEmailAttempted = false;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -679,12 +680,14 @@ function showPaymentEmailDetails() {
 function showPaymentEmailReview(values) {
   const { client, policy } = paymentEmailContext;
   const draft = paymentEmailDraft(client, policy, values.date, values.premium);
+  paymentEmailRequestId = crypto.randomUUID();
+  paymentEmailAttempted = false;
   document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">Review payment email</h2>'
-    + '<p class="detail-copy">Commission information is excluded. Edit the message before opening your email app.</p>'
+    + '<p class="detail-copy">From no-reply@mail.adityakr1108.tech. Commission information is excluded. Review the message before sending.</p>'
     + '<form id="payment-email-review" class="payment-email-form"><label>To<input type="email" name="recipient" required value="' + esc(values.recipient) + '"></label>'
     + '<label>Subject<input name="subject" required maxlength="160" value="' + esc(draft.subject) + '"></label>'
     + '<label>Message<textarea name="body" rows="15" required maxlength="3000">' + esc(draft.body) + '</textarea></label>'
-    + '<button class="primary" type="submit">Open email app</button></form>';
+    + '<button class="primary" type="submit">Send email</button><p class="detail-copy" role="status" data-email-status></p></form>';
   document.querySelector('#payment-email-review textarea').focus();
 }
 async function openClient(id, offset = 0) {
@@ -1557,8 +1560,20 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'payment-email-review') {
     e.preventDefault();
-    const { recipient, subject, body } = Object.fromEntries(new FormData(e.target));
-    window.location.href = paymentEmailLink(recipient, subject, body);
+    const form = e.target, button = form.querySelector('[type="submit"]'), status = form.querySelector('[data-email-status]');
+    if (button.disabled) return;
+    const values = Object.fromEntries(new FormData(form));
+    button.disabled = true;
+    paymentEmailAttempted = true;
+    status.textContent = 'Sending…';
+    try {
+      await api('/api/portfolio/payment-email', { ...values, requestId: paymentEmailRequestId });
+      closePayment();
+      toast('Email accepted by Resend.');
+    } catch (error) {
+      status.textContent = error.message || 'Could not confirm sending. Retry the same message.';
+      button.disabled = false;
+    }
     return;
   }
   if (e.target.id === 'advisor-form') {
@@ -1621,6 +1636,10 @@ document.addEventListener('submit', async e => {
   }
 });
 document.addEventListener('input', e => {
+  if (e.target.closest('#payment-email-review') && paymentEmailAttempted) {
+    paymentEmailRequestId = crypto.randomUUID();
+    paymentEmailAttempted = false;
+  }
   if (e.target.id === 'advisor-age') advisorInput.age = e.target.value;
   if (e.target.id === 'advisor-sum') advisorInput.sumAssured = e.target.value;
   if (e.target.id === 'advisor-term') advisorInput.term = e.target.value;

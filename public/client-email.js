@@ -28,7 +28,3 @@ export function paymentEmailDraft(client, policy, date, premium) {
   };
 }
 
-export function paymentEmailLink(recipient, subject, body) {
-  return 'mailto:' + encodeURIComponent(recipient.trim()).replace('%40', '@')
-    + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
-}
