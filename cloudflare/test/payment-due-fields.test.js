@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tableRows } from '../src/report-tables.js';
+import { tableRows, clientActivityFields } from '../src/report-tables.js';
 import { reportType } from '../src/gmail.js';
 
 test('commission bills retain policy details separately from accounting summaries', () => {
@@ -44,4 +44,7 @@ test('LIC premium due rows retain every displayed column and names with parenthe
   assert.equal(rows[1].clientName, 'SAMPLE FAMILY (HUF)');
   assert.equal(rows[1].flag, '');
   assert.equal(rows[1].taxAmount, '0.00');
+  const history = clientActivityFields(rows[0], 'Premium due list');
+  assert.equal(history.dueMonth, '05/2025');
+  assert.equal(history.flag, 'ST');
 });

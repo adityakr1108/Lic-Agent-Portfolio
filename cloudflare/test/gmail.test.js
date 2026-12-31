@@ -85,6 +85,35 @@ test('payment activity includes premium due list fields alongside commission bil
     assert.equal(entries.length, 2);
     assert.deepEqual(entries.find(e => e.type === 'Premium due list').fields, due);
     assert.ok(entries.some(e => e.type === 'Commission bill'));
+    const filtered = await (await portfolioRoute(new Request('https://app.example/api/portfolio/activity?type=Premium%20due%20list&limit=50'), env, agent)).json();
+    assert.equal(filtered.total, 1);
+    assert.equal(filtered.entries[0].fields.dueMonth, '05/2025');
+    assert.equal(filtered.entries[0].fields.estimatedCommission, '668.25');
+  } finally { db.db.close(); }
+});
+
+test('payment activity paginates all matching premium reports', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)')
+      .run(agent, 'due', 'Premium due list', 20, 'test', 'test');
+    const insert = db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)');
+    for (let i = 0; i < 55; i++) {
+      const id = 'entry-' + i, fields = { policyNumber: String(100000000 + i), clientName: 'Person ' + i,
+        dueMonth: '01/2027', premiumAmount: '500', flag: 'ST' };
+      insert.run(agent, id, 'due', 20, await seal(env, JSON.stringify({ fields }), 'entry:' + agent + ':' + id));
+    }
+    const get = async query => (await portfolioRoute(new Request('https://app.example/api/portfolio/activity?' + query), env, agent)).json();
+    const first = await get('type=Premium%20due%20list&limit=50');
+    assert.equal(first.total, 55);
+    assert.equal(first.entries.length, 50);
+    assert.equal(first.nextOffset, 50);
+    const last = await get('type=Premium%20due%20list&limit=50&offset=50');
+    assert.equal(last.entries.length, 5);
+    assert.equal(last.more, false);
   } finally { db.db.close(); }
 });
 

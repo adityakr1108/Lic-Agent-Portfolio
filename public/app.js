@@ -70,6 +70,7 @@ let globalResults = { query: '', clients: [], loading: false, error: '' };
 let portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
 let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
+let activityType = '', activityPageSize = 20;
 let portfolioLoadingPage = null;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
@@ -397,14 +398,20 @@ function commissionActivity(rows) {
   };
   const loading = portfolioLoadingPage === 'payments';
   const pageNumber = (portfolio.activityHistory || []).length + 1;
-  const resultLabel = loading ? 'Loading payment records…' : rows.length + (rows.length === 1 ? ' record on this page' : ' records on this page');
+  const resultLabel = loading ? 'Loading payment records…' : rows.length + (rows.length === 1 ? ' record' : ' records')
+    + ' on this page' + (portfolio.activityTotal != null ? ' · ' + portfolio.activityTotal.toLocaleString('en-IN') + ' matching records' : '');
   return '<section class="panel commission-panel" aria-labelledby="commission-title">'
     + '<header class="commission-header"><span class="commission-mark">' + icon('wallet') + '</span>'
     + '<div><h2 id="commission-title" tabindex="-1">Payment activity</h2><p>Review imported premium due lists and commission bills by client and policy.</p></div></header>'
     + '<div class="commission-filters">'
     + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan', 'Find a record')
+    + '<label class="commission-sort">Report type<select id="activity-type">'
+    + [['', 'All reports'], ['Premium due list', 'Premium due lists'], ['Commission bill', 'Commission bills']].map(([v, label]) =>
+      '<option value="' + esc(v) + '" ' + (activityType === v ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label>'
     + '<label class="commission-sort">Sort by<select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
-      '<option value="' + value + '" ' + (activitySort === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label></div>'
+      '<option value="' + value + '" ' + (activitySort === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label>'
+    + '<label class="commission-sort">Records per page<select id="activity-size">'
+    + [20, 50].map(n => '<option value="' + n + '" ' + (activityPageSize === n ? 'selected' : '') + '>' + n + '</option>').join('') + '</select></label></div>'
     + '<div class="commission-results" aria-busy="' + loading + '">'
     + (rows.length ? '<div class="activity-card-grid">'
       + rows.map(r => {
@@ -429,7 +436,7 @@ function commissionActivity(rows) {
             ? '<dl class="activity-card-facts">'
               + [['S.No', f.serialNumber], ['Policy number', f.policyNumber], ['Name of assured', f.clientName],
                 ['D.o.C · Commencement date', f.commencementDate], ['Pln/Tm · Plan / term', f.planTerm],
-                ['Mod · Mode', f.frequency], ['FUP · First unpaid premium month', f.dueMonth],
+                ['Mod · Mode', f.frequency], ['FUP · First unpaid premium', f.dueMonth || f.dueDate],
                 ['Flg · Flag', f.flag], ['Due · Installments due', f.dueCount]]
                 .map(([label, v]) => '<div class="activity-fact"><dt>' + esc(label) + '</dt><dd>' + value(v) + '</dd></div>').join('')
               + '<div class="activity-fact"><dt>GST</dt><dd>' + amount(f.taxAmount) + '</dd></div>'
@@ -438,13 +445,17 @@ function commissionActivity(rows) {
           + '<div class="activity-fact"><dt>Plan / term</dt><dd>' + value(f.planTerm) + '</dd></div>'
           + '<div class="activity-fact"><dt>' + (r.type === 'Commission bill' ? 'Bill period' : 'Due date / month') + '</dt><dd>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</dd></div>'
           + (r.type === 'Commission bill' && f.adjustmentDate ? '<div class="activity-fact"><dt>Adjustment date</dt><dd>' + value(f.adjustmentDate) + '</dd></div>' : '')
+          + [['Mode', f.frequency], ['FUP · First unpaid premium', f.dueMonth], ['Flag', f.flag],
+            ['Commencement date', f.commencementDate], ['Risk date', f.riskDate], ['CBO', f.branchCode]]
+            .filter(([, v]) => v != null && v !== '').map(([label, v]) =>
+              '<div class="activity-fact"><dt>' + esc(label) + '</dt><dd>' + value(v) + '</dd></div>').join('')
               + '</dl>')
           + '<div class="activity-card-amounts"><div><span>' + (r.type === 'Premium due list' ? 'InstPrem · Instalment premium' : Number(String(premiumValue ?? '').replace(/,/g, '')) < 0 ? 'Premium adjustment' : 'Premium') + '</span><strong>' + amount(premiumValue) + '</strong></div>'
           + '<div><span>' + commissionLabel + '</span><strong>' + commissionText + '</strong></div></div>'
           + '<div class="activity-card-foot"><button type="button" class="secondary" data-entry="' + esc(r.id) + '" aria-label="View details' + (client ? ' for ' + esc(client) : '') + '">View details ' + icon('arrow') + '</button></div>'
           + '</article>';
       }).join('')
-      + '</div>' : '<div class="empty">' + (loading ? 'Loading commission records…' : activityQuery.trim() ? 'No commission records match your search.' : 'No commission bills to show yet.') + '</div>')
+      + '</div>' : '<div class="empty">' + (loading ? 'Loading payment records…' : activityQuery.trim() ? 'No payment records match your search.' : 'No matching reports to show yet. Check Gmail sync in your profile.') + '</div>')
     + '</div><footer class="commission-footer"><span role="status">' + resultLabel + '</span>'
     + '<nav class="commission-pagination" aria-label="Commission activity pages"><span>Page ' + pageNumber + '</span>'
     + '<button type="button" class="secondary" data-action="activity-prev" ' + (loading || pageNumber === 1 ? 'disabled' : '') + '>Previous</button>'
@@ -617,12 +628,13 @@ async function loadPortfolio(offset = 0) {
       const activityOffset = portfolio.activityOffset || 0;
       let scanOffset = activityOffset, result;
       do {
-        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&sort=' + activitySort + '&q=' + encodeURIComponent(activityQuery.trim()));
+        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&sort=' + activitySort
+          + '&limit=' + activityPageSize + '&type=' + encodeURIComponent(activityType) + '&q=' + encodeURIComponent(activityQuery.trim()));
         if (id !== portfolioLoadId || page !== activePage) return;
         if (result.entries.length || !result.more || result.nextOffset <= scanOffset) break;
         scanOffset = result.nextOffset;
       } while (true);
-      Object.assign(update, { activity: result.entries, activityMore: result.more, activityNextOffset: result.nextOffset, activityOffset });
+      Object.assign(update, { activity: result.entries, activityTotal: result.total, activityMore: result.more, activityNextOffset: result.nextOffset, activityOffset });
     }
     if (activePage === 'customers') {
       const result = await api('/api/portfolio/clients?offset=' + offset + '&sort=' + clientSort + '&q=' + encodeURIComponent(clientQuery.trim()));
@@ -1521,8 +1533,10 @@ document.addEventListener('change', e => {
     clientSort = e.target.value;
     loadPortfolio(0);
   }
-  if (e.target.id === 'activity-sort') {
-    activitySort = e.target.value;
+  if (['activity-sort', 'activity-type', 'activity-size'].includes(e.target.id)) {
+    if (e.target.id === 'activity-sort') activitySort = e.target.value;
+    if (e.target.id === 'activity-type') activityType = e.target.value;
+    if (e.target.id === 'activity-size') activityPageSize = Number(e.target.value);
     portfolio.activityOffset = 0;
     portfolio.activityHistory = [];
     loadPortfolio();
