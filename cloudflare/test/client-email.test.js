@@ -27,7 +27,7 @@ test('notification uses saved recipient and template with the requested sender',
     calls++;
     const payload = JSON.parse(options.body);
     assert.equal(url, 'https://api.resend.com/emails');
-    assert.equal(payload.from, 'no-reply@mail.adityakr1108.tech');
+    assert.equal(payload.from, 'PolicyMitra <no-reply@mail.adityakr1108.tech>');
     assert.deepEqual(payload.to, ['client@example.com']);
     assert.ok(payload.html);
     assert.equal(options.headers['Idempotency-Key'], 'payment-reminder/' + requestId);

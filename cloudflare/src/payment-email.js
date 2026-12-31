@@ -17,7 +17,7 @@ export async function sendPaymentEmail(env, client, policy, agent, requestId, se
       method: 'POST',
       headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json',
         'Idempotency-Key': 'payment-reminder/' + requestId },
-      body: JSON.stringify({ from: 'no-reply@mail.adityakr1108.tech', to: [recipient],
+      body: JSON.stringify({ from: 'PolicyMitra <no-reply@mail.adityakr1108.tech>', to: [recipient],
         subject: template.subject, text: template.text, html: template.html }),
       signal: AbortSignal.timeout(15000)
     });
