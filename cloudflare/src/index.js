@@ -4,6 +4,7 @@ import { scheduledWork } from './scheduler.js';
 import { gmailRoute, gmailState, dispatchGmailJobs, consumeGmailJob, session } from './gmail.js';
 import { portfolioRoute } from './portfolio.js';
 import { dispatchPortfolioImports, consumePortfolioImport, dispatchPortfolioLinks, consumePortfolioLinks } from './portfolio.js';
+import { dispatchPaymentIndexes, consumePaymentIndex } from './payment-index.js';
 import { advisorRoute, premiumCalculatorRoute } from './advisor.js';
 import { seal, open, indexKey, indexHash } from './vault.js';
 
@@ -46,7 +47,7 @@ async function portfolioGet(request, env, agent) {
       }
     } catch { /* Revision lookup is optional; D1 remains available. */ }
   }
-  const cacheKey = 'policymitra:portfolio:v7:' + agentTag + ':' + revision + ':' + url.pathname + url.search;
+  const cacheKey = 'policymitra:portfolio:v8:' + agentTag + ':' + revision + ':' + url.pathname + url.search;
   if (privateRead && redisUrl && redisToken && revisionKnown) {
     try {
       const cached = await fetch(redisUrl + '/get/' + encodeURIComponent(cacheKey), {
@@ -63,6 +64,7 @@ async function portfolioGet(request, env, agent) {
   if (privateRead && redisUrl && redisToken && revisionKnown && response.ok) {
     try {
       const value = await response.clone().json();
+      if (value.indexing) return response;
       const cipher = await seal(env, JSON.stringify(value), cacheKey);
       await fetch(redisUrl, {
         method: 'POST', signal: AbortSignal.timeout(2000),
@@ -79,11 +81,13 @@ export default {
     await dispatchGmailJobs(env);
     await dispatchPortfolioImports(env);
     await dispatchPortfolioLinks(env);
+    await dispatchPaymentIndexes(env);
   },
   async queue(batch, env) {
     for (const message of batch.messages) {
       try {
         if (message.body?.kind === 'portfolio') await consumePortfolioImport(env, message.body.id);
+        else if (message.body?.kind === 'payment-index') await consumePaymentIndex(env, message.body.id);
         else if (message.body?.kind === 'portfolio-links') await consumePortfolioLinks(env);
         else if (message.body?.kind === 'gmail') await consumeGmailJob(env, message.body.id);
         message.ack();

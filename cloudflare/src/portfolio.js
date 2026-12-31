@@ -1,6 +1,7 @@
 import { seal, open, indexKey, indexHash } from './vault.js';
 import { activityFields, isClientActivity, clientActivityFields } from './report-tables.js';
 import { scanCandidates } from './scan-parser.js';
+import { indexedPaymentPage, paymentIndexPending } from './payment-index.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -400,12 +401,22 @@ export async function portfolioRoute(request, env, agent) {
     const requestedSort = url.searchParams.get('sort');
     const sort = new Set(['newest', 'oldest', 'name-asc', 'name-desc', 'premium-asc', 'premium-desc', 'due-asc', 'due-desc', 'plan-asc', 'plan-desc']).has(requestedSort)
       ? requestedSort : 'due-desc';
+    const query = text(url.searchParams.get('q'), 120).toLowerCase();
+    if (!query && ['due-asc', 'due-desc', 'newest', 'oldest'].includes(sort)) {
+      const pending = await paymentIndexPending(env.DB, agent);
+      // Small legacy workspaces can still be served immediately before the index is populated.
+      const small = pending && await one(env.DB, `SELECT COUNT(*) AS n FROM (
+        SELECT 1 FROM portfolio_entries e JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
+        LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
+        WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0)
+          AND r.report_type IN ('Commission bill','Premium due list') LIMIT 5)`, agent);
+      if (!pending || small?.n >= 5) return reply(await indexedPaymentPage(env, agent, sort, offset));
+    }
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
         WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) AND r.report_type IN ('Commission bill','Premium due list')
         ORDER BY e.received_at DESC,e.id DESC`, agent);
-    const query = text(url.searchParams.get('q'), 120).toLowerCase();
     const decoded = await Promise.all(rows.map(async e => {
       const data = JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id));
       if (!isClientActivity(data.fields || {}, e.report_type)) return null;

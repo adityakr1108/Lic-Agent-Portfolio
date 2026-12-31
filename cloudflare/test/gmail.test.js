@@ -10,6 +10,7 @@ import { authRoute, appSession } from '../src/auth.js';
 import { scheduledWork } from '../src/scheduler.js';
 import { SOURCES } from '../src/source.js';
 import { seal } from '../src/vault.js';
+import { consumePaymentIndex, dispatchPaymentIndexes, paymentDate } from '../src/payment-index.js';
 
 class D1 {
   constructor() {
@@ -27,6 +28,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0011_lic_report_layouts.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0012_queue_missing_portfolios.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0013_link_client_report_activity.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0016_payment_activity_index.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -40,6 +42,41 @@ class D1 {
   }
   async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
 }
+
+test('payment pages index existing records in the background and paginate dates and duplicates', async () => {
+  const db = new D1(), messages = [];
+  const env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    GMAIL_QUEUE: { async sendBatch(batch) { messages.push(...batch.map(m => m.body)); } } };
+  const agent = 'one@example.com';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    const report = db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)');
+    const entry = db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)');
+    for (let i = 1; i <= 13; i++) {
+      const id = 'entry-' + i, policy = i === 13 ? 12 : i;
+      const fields = { clientName: 'Sample ' + policy, policyNumber: String(123456780 + policy),
+        dueMonth: String(policy).padStart(2, '0') + '/2027', premiumAmount: '500', totalPremium: '500' };
+      report.run(agent, id, 'Premium due list', i, 'unused', 'test');
+      entry.run(agent, id, id, i, await seal(env, JSON.stringify({ fields }), 'entry:' + agent + ':' + id));
+    }
+    const request = offset => new Request('https://app.example/api/portfolio/activity?sort=due-desc&offset=' + offset);
+    const pending = await (await portfolioRoute(request(0), env, agent)).json();
+    assert.equal(pending.indexing, true);
+    await dispatchPaymentIndexes(env);
+    assert.equal(messages.length, 13);
+    for (const message of messages) await consumePaymentIndex(env, message.id);
+    const first = await (await portfolioRoute(request(0), env, agent)).json();
+    assert.equal(first.indexing, false);
+    assert.equal(first.entries.length, 5);
+    assert.equal(first.nextOffset, 5);
+    assert.equal(first.entries[0].fields.dueMonth, '12/2027');
+    assert.equal(first.entries[0].duplicateReportCount, 2);
+    const second = await (await portfolioRoute(request(first.nextOffset), env, agent)).json();
+    assert.equal(second.entries[0].fields.dueMonth, '07/2027');
+    assert.equal(paymentDate('05/2025'), Date.UTC(2025, 4, 1));
+  } finally { db.db.close(); }
+});
 
 test('payment activity includes premium due list fields alongside commission bills', async () => {
   const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
