@@ -32,6 +32,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0016_payment_activity_index.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0018_policy_search_prefixes.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0019_queue_dispatch_budget.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0020_payment_backfill_state.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -108,6 +109,24 @@ test('unrecognized report list returns only the connected account’s affected r
     assert.deepEqual(result.reports.map(r => r.message_id), ['bad']);
     assert.equal(result.reports[0].subject, 'bad');
     assert.equal((await gmailRoute(request('invalid'), env)).status, 400);
+  } finally { db.db.close(); }
+});
+
+test('completed payment backfill skips the portfolio scan until new entries arrive', async () => {
+  const db = new D1(), queries = [], prepare = db.prepare.bind(db);
+  db.prepare = sql => { queries.push(sql); return prepare(sql); };
+  const env = { DB: db, GMAIL_QUEUE: { async sendBatch() {} } };
+  try {
+    await dispatchPaymentIndexes(env);
+    assert.equal(db.db.prepare('SELECT done FROM payment_backfill_state').get().done, 1);
+    queries.length = 0;
+    await dispatchPaymentIndexes(env);
+    assert.equal(queries.some(sql => sql.includes('INSERT OR IGNORE INTO payment_activity_index')), false);
+    const agent = 'agent@example.com';
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,0,?)')
+      .run(agent, 'entry', 'message', 'test');
+    assert.equal(db.db.prepare('SELECT done FROM payment_backfill_state').get().done, 0);
   } finally { db.db.close(); }
 });
 
