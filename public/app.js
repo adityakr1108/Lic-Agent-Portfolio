@@ -540,6 +540,7 @@ function gmailPage() {
             <label>Agent name<input name="name" required maxlength="100" value="${esc(state.agentProfile?.name || '')}"></label>
             <label>Mobile number<input name="mobile" type="tel" required maxlength="20" value="${esc(state.agentProfile?.mobile || '')}"></label>
             <label>Agent code<input name="agentCode" required maxlength="80" value="${esc(state.agentProfile?.agentCode || '')}"></label>
+            <label>Account email<input type="email" readonly value="${esc(state.agentProfile?.email || state.registered || '')}"></label>
             <button type="submit" class="primary">Save agent profile</button>
           </form></section>
         <div class="profile-settings-grid">${gmailSettingsCard()}${state.connected ? privacySettings() : ''}</div>

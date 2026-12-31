@@ -6,16 +6,16 @@ import { sendPaymentEmail } from '../src/payment-email.js';
 const client = { clientName: 'Sample Person', email: 'client@example.com' };
 const policy = { policyNumber: '123456789', planTerm: '165/17', frequency: 'Quarterly',
   dueDate: '2027-01-15', premiumAmount: '6125', commissionAmount: '306.25' };
-const agent = { name: 'Shobha Kumari', agentCode: '09735521', mobile: '9876543210' };
+const agent = { name: 'Shobha Kumari', agentCode: '09735521', mobile: '9876543210', email: 'agent@example.com' };
 const requestId = '12345678-1234-1234-1234-123456789abc';
 
 test('fixed template identifies the agent and includes policy details without commission', () => {
   const template = paymentTemplate(client, policy, agent);
-  for (const value of ['Shobha Kumari', '09735521', '9876543210', '123456789', '15 January 2027', '₹6,125']) {
+  for (const value of ['Shobha Kumari', '09735521', '9876543210', 'agent@example.com', '123456789', '15 January 2027', '₹6,125']) {
     assert.ok(template.text.includes(value));
     assert.ok(template.html.includes(value));
   }
-  assert.match(template.subject, /Shobha Kumari.*09735521/);
+  assert.match(template.subject, /Sample Person.*123456789.*Shobha Kumari.*09735521/);
   assert.doesNotMatch(template.text + template.html, /commission|306\.25/i);
   assert.match(paymentTemplate({ clientName: '<Sample>' }, { ...policy, dueDate: '', dueMonth: '2027-01' }, agent).html, /&lt;Sample&gt;/);
   assert.match(paymentTemplate(client, { ...policy, dueDate: '', dueMonth: '2027-01' }, agent).text, /January 2027/);
@@ -27,7 +27,7 @@ test('notification uses saved recipient and template with the requested sender',
     calls++;
     const payload = JSON.parse(options.body);
     assert.equal(url, 'https://api.resend.com/emails');
-    assert.equal(payload.from, 'no-reply@mail.adityakr1108.tech');
+    assert.equal(payload.from, 'PolicyMitra <no-reply@mail.adityakr1108.tech>');
     assert.deepEqual(payload.to, ['client@example.com']);
     assert.ok(payload.html);
     assert.equal(options.headers['Idempotency-Key'], 'payment-reminder/' + requestId);

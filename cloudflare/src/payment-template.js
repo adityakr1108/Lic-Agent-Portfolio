@@ -28,12 +28,13 @@ export function paymentTemplate(client, policy, agent) {
     ['Policy number', policy.policyNumber], ['Plan', policy.planName], ['Plan / term', policy.planTerm],
     ['Payment frequency', policy.frequency], ['Premium amount', money(policy.premiumAmount)]
   ].filter(([, value]) => value != null && String(value).trim());
-  const subject = ('Upcoming LIC premium | ' + agent.name + ' (' + agent.agentCode + ') | Policy ' + policy.policyNumber)
+  const subject = ('Upcoming LIC premium | ' + client.clientName + ' | Policy ' + policy.policyNumber + ' | ' + agent.name + ' (' + agent.agentCode + ')')
     .replace(/[\r\n]+/g, ' ').slice(0, 160);
   const text = 'Dear ' + client.clientName + ',\n\nYour LIC premium is due ' + (dateLabel(policy.dueDate) ? 'on ' : 'in ') + due + '.\n\n'
     + details.map(([label, value]) => label + ': ' + value).join('\n')
     + '\n\nPlease arrange payment by the due date. For questions, contact your agent.\n\nRegards,\n'
-    + agent.name + '\nAgent code: ' + agent.agentCode + '\nMobile: ' + agent.mobile;
+    + agent.name + '\nAgent code: ' + agent.agentCode + '\nMobile: ' + agent.mobile
+    + (agent.email ? '\nEmail: ' + agent.email : '');
   const rows = details.map(([label, value]) => '<tr><td style="padding:10px 0;color:#526477;border-bottom:1px solid #e4ebef">'
     + escapeHtml(label) + '</td><td style="padding:10px 0;text-align:right;color:#18354a;font-weight:600;border-bottom:1px solid #e4ebef">'
     + escapeHtml(value) + '</td></tr>').join('');
@@ -50,6 +51,7 @@ export function paymentTemplate(client, policy, agent) {
     + '<p style="margin-top:22px">For questions, please contact your agent.</p>'
     + '<div style="border-top:1px solid #d7e3e9;padding-top:16px"><div style="font-size:12px;color:#526477">Your insurance agent</div>'
     + '<strong>' + escapeHtml(agent.name) + '</strong><br>Agent code: ' + escapeHtml(agent.agentCode)
-    + '<br>Mobile: ' + escapeHtml(agent.mobile) + '</div></td></tr></table></td></tr></table></body></html>';
+    + '<br>Mobile: ' + escapeHtml(agent.mobile)
+    + (agent.email ? '<br>Email: ' + escapeHtml(agent.email) : '') + '</div></td></tr></table></td></tr></table></body></html>';
   return { subject, text, html, hasDue: Boolean(due) };
 }
