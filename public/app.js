@@ -77,7 +77,7 @@ let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
 let clientSuggestions = [];
-let authMode = 'signin';
+let authMode = new URLSearchParams(location.search).has('signup') ? 'signup' : 'signin';
 let signupEmail = '';
 let scanRun = 0;
 let scanPending = [];
@@ -276,7 +276,7 @@ function accountPage() {
     + (authMode !== 'verify' ? '<div class="auth-switch"><span>' + (authMode === 'signin' ? 'New to PolicyMitra?' : 'Already have an account?')
       + '</span><button type="button" data-action="' + (authMode === 'signin' ? 'show-signup' : 'show-signin') + '">'
       + (authMode === 'signin' ? 'Create account' : 'Sign in') + '</button></div>' : '')
-    + '<footer class="auth-footer"><a href="/privacy">Privacy notice</a><span>·</span><a href="/terms">Terms of use</a></footer></section>'
+    + '<footer class="auth-footer"><button type="button" data-action="show-home">Home</button><a href="/privacy">Privacy notice</a><span>·</span><a href="/terms">Terms of use</a></footer></section>'
     + '<aside class="auth-aside"><img class="auth-aside-mark" src="/brand-mark.svg" alt=""><p>YOUR BUSINESS, IN GOOD HANDS</p>'
     + '<h2>A clearer way to manage your book of business.</h2><span>Organize client records, policy details and premium activity in one private workspace.</span>'
     + '<div class="auth-aside-foot">PolicyMitra <span>Independent agent workspace</span></div></aside></section>';
@@ -1520,6 +1520,7 @@ document.addEventListener('click', async e => {
   if (action === 'show-signin' || action === 'show-signup') {
     authMode = action === 'show-signin' ? 'signin' : 'signup'; render();
   }
+  if (action === 'show-home') location.href = '/';
   if (action === 'logout') {
     try { await api('/api/auth/logout', {}); clearOfflineCopies(); location.href = '/'; } catch (err) { toast(err.message); }
   }
@@ -1807,8 +1808,14 @@ try {
   if (state.cloud && state.connected) loadPortfolio();
   const auth = new URLSearchParams(location.search).get('auth');
   if (auth) {
-    history.replaceState({}, '', '/');
+    history.replaceState({}, '', '/workspace');
     if (auth === 'connected') { navigate('profile'); toast('Gmail linked. Your first sync has been requested.'); }
-    else { toast(auth === 'unregistered' ? 'Sign up with your registered email first.' : auth === 'disconnect-first' ? 'Disconnect the current Gmail account first.' : 'Google authorization could not be completed. Check configuration or try again.'); }
+    else {
+      if (auth === 'unregistered') { authMode = 'signup'; render(); }
+      toast(auth === 'unregistered' ? 'Sign up with your registered email first.' : auth === 'disconnect-first' ? 'Disconnect the current Gmail account first.' : 'Google authorization could not be completed. Check configuration or try again.');
+    }
   }
-} catch { main.innerHTML = '<div class="empty">Unable to load the workspace. Refresh to try again.</div>'; }
+} catch {
+  document.body.classList.add('auth-only');
+  main.innerHTML = '<div class="empty">Unable to load the workspace. <a href="/workspace">Try again</a> or <a href="/">return home</a>.</div>';
+}

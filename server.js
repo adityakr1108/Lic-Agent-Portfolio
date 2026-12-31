@@ -119,6 +119,8 @@ function state(session) {
 }
 const files = new Map([
   ['/', ['public/index.html', 'text/html; charset=utf-8']],
+    ['/workspace', ['public/workspace.html', 'text/html; charset=utf-8']],
+    ['/landing.css', ['public/landing.css', 'text/css; charset=utf-8']],
   ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['public/styles.css', 'text/css; charset=utf-8']],
   ['/theme.css', ['public/theme.css', 'text/css; charset=utf-8']],

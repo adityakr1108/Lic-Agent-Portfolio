@@ -229,8 +229,8 @@ export async function gmailRoute(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
   if (path === '/auth/google' && request.method === 'GET') {
-    if (!await appSession(request, env)) return redirect('/?auth=signin');
-    if (!configured(env) || url.origin !== new URL(env.GOOGLE_REDIRECT_URI).origin) return redirect('/?auth=setup');
+    if (!await appSession(request, env)) return redirect('/workspace?auth=signin');
+    if (!configured(env) || url.origin !== new URL(env.GOOGLE_REDIRECT_URI).origin) return redirect('/workspace?auth=setup');
     const state = random(), verifier = random(), stateHash = await sha(state);
     await env.DB.batch([
       statement(env.DB, 'DELETE FROM gmail_oauth_flows WHERE expires_at<=?', Date.now()),
@@ -257,9 +257,9 @@ export async function gmailRoute(request, env, ctx) {
       const email = String(profile.emailAddress || '').toLowerCase();
       if (!email) throw new Error();
       const linked = await one(env.DB, 'SELECT registered_email FROM gmail_links WHERE gmail_email=? OR registered_email=?', email, registered);
-      if (linked && linked.registered_email !== registered) return redirect('/?auth=denied', [clear]);
+      if (linked && linked.registered_email !== registered) return redirect('/workspace?auth=denied', [clear]);
       const current = await one(env.DB, 'SELECT gmail_email FROM gmail_links WHERE registered_email=?', registered);
-      if (current && current.gmail_email !== email) return redirect('/?auth=disconnect-first', [clear]);
+      if (current && current.gmail_email !== email) return redirect('/workspace?auth=disconnect-first', [clear]);
       const previous = await one(env.DB, 'SELECT refresh_cipher FROM gmail_accounts WHERE email=?', email);
       const refresh = credentials.refresh_token ? await seal(env, credentials.refresh_token, 'refresh:' + email) : previous?.refresh_cipher;
       if (!refresh) throw new Error();
@@ -275,8 +275,8 @@ export async function gmailRoute(request, env, ctx) {
         statement(env.DB, 'UPDATE gmail_accounts SET manual_requested_at=? WHERE email=?', Date.now(), email)
       ]);
       if (ctx) ctx.waitUntil(advanceManualSync(env, email));
-      return redirect('/?auth=connected', [clear, cookie(COOKIE, sid, 7 * 86400)]);
-    } catch { return redirect('/?auth=failed', [clear]); }
+      return redirect('/workspace?auth=connected', [clear, cookie(COOKIE, sid, 7 * 86400)]);
+    } catch { return redirect('/workspace?auth=failed', [clear]); }
   }
   if (!path.startsWith('/api/gmail/')) return null;
   const email = await session(request, env);

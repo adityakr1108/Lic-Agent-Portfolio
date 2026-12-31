@@ -3,86 +3,71 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111d39">
-  <title>PolicyMitra</title>
-  <link rel="canonical" href="https://policymitra.adityakr1108.tech/">
-  <meta name="application-name" content="PolicyMitra">
+  <meta name="theme-color" content="#102c39">
+  <title>PolicyMitra | Insurance Agent Workspace</title>
+  <meta name="description" content="PolicyMitra helps independent insurance agents organize client policies, track premium due dates, review LIC reports and prepare client reminders.">
   <meta property="og:site_name" content="PolicyMitra">
-  <meta name="description" content="PolicyMitra helps insurance agents organize client policies, review LIC reports, and explore plan information. An independent agent workspace.">
+  <meta property="og:title" content="PolicyMitra | Insurance Agent Workspace">
+  <meta property="og:description" content="A workspace for independent insurance agents to organize policies and premium activity.">
+  <link rel="canonical" href="https://policymitra.adityakr1108.tech/">
   <link rel="icon" href="/brand-mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/theme.css">
-  <script src="/app.js" type="module"></script>
+  <link rel="stylesheet" href="/landing.css">
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to content</a>
-  <div class="shell">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <img class="brand-mark" src="/brand-mark.svg" alt="" width="43" height="43">
-        <div><strong>PolicyMitra</strong><span>Independent agent workspace</span></div>
-      </div>
-      <div class="nav-label">WORKSPACE</div>
-      <nav class="nav" aria-label="Workspace">
-        <button class="nav-item active" data-page="overview" title="Overview" aria-label="Overview"><span data-icon="grid"></span>Overview</button>
-        <button class="nav-item" data-page="customers" title="Clients" aria-label="Clients"><span data-icon="users"></span>Clients</button>
-        <button class="nav-item" data-page="payments" title="Payments" aria-label="Payments"><span data-icon="wallet"></span>Payments</button>
-        <button class="nav-item" data-page="schemes" title="Policy schemes" aria-label="Policy schemes"><span data-icon="book"></span>Policy schemes</button>
-        <button class="nav-item" data-page="advisor" title="Plan advisor" aria-label="Plan advisor"><span data-icon="spark"></span>Plan advisor</button>
-        <button class="nav-item" data-page="calculator" title="Premium calculator" aria-label="Premium calculator"><span data-icon="calculator"></span>Premium calculator</button>
-      </nav>
-      <div class="sidebar-bottom">
-        <button class="profile profile-button" data-page="profile" aria-label="Open profile and settings">
-          <div class="avatar">LE</div>
-          <div><strong>My profile</strong><span>Account &amp; settings</span></div>
-          <span class="profile-chevron" data-icon="chevron"></span>
-        </button>
-      </div>
-    </aside>
-    <div class="nav-scrim" id="nav-scrim" hidden></div>
-    <div class="main-wrap">
-      <header class="topbar">
-        <button id="menu-toggle" class="icon-button menu-toggle" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span></button>
-        <strong class="mobile-brand">PolicyMitra</strong>
-        <div class="breadcrumb"><span>Workspace</span><span data-icon="chevron"></span><strong id="crumb">Overview</strong></div>
-        <div class="top-actions">
-          <form class="search-box" id="global-search-form" role="search"><span data-icon="search"></span><input id="global-search" type="search" placeholder="Search clients, policies, plans" aria-label="Search clients, policies and plans" autocomplete="off"><kbd>/</kbd></form>
-          <button class="top-avatar" data-page="profile" title="Profile &amp; settings" aria-label="Open profile and settings">LE</button>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="PolicyMitra home"><img src="/brand-mark.svg" width="42" height="42" alt=""><span>PolicyMitra</span></a>
+      <nav aria-label="Main navigation"><a href="#features">Features</a><a href="#workflow">How it works</a><a href="#faq">FAQ</a><a class="button button-dark" href="/workspace">Open workspace</a></nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span></span> PolicyMitra · Independent agent workspace</p>
+          <h1>Manage policies.<br><em>Stay ahead of premiums.</em></h1>
+          <p class="lead">Keep client portfolios, LIC report details and upcoming premium dates organized in one workspace. Review records and send timely payment reminders to clients.</p>
+          <div class="hero-actions"><a class="button button-dark" href="/workspace">Open workspace <span aria-hidden="true">→</span></a><a class="button button-light" href="#features">Explore features</a></div>
+          <p class="disclaimer">An independent tool for insurance agents. PolicyMitra is not an official LIC website or service.</p>
         </div>
-      </header>
-      <main id="main-content" class="content" tabindex="-1" aria-live="polite">
-        <section class="public-home" aria-labelledby="public-home-title">
-          <img src="/brand-mark.svg" width="64" height="64" alt="" fetchpriority="high">
-          <p class="auth-eyebrow">INDEPENDENT AGENT WORKSPACE</p>
-          <h1 id="public-home-title">PolicyMitra</h1>
-          <p>Organize client policy records, review LIC reports, and explore insurance plan information in one private workspace.</p>
-          <p class="public-home-note">An independent tool for insurance agents. Not an official LIC website or service.</p>
-          <nav aria-label="PolicyMitra information"><a href="/auth/signin">Sign in</a><a href="/privacy">Privacy notice</a><a href="/terms">Terms of use</a></nav>
-        </section>
-      </main>
-    </div>
-  </div>
-  <div id="overlay" class="overlay" hidden>
-    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">
-      <div class="drawer-head"><span>PAYMENT DETAILS</span><button class="icon-button" id="close-drawer" aria-label="Close details"><span data-icon="close"></span></button></div>
-      <div id="drawer-content"></div>
-    </div>
-  </div>
-  <section id="welcome-guide" class="welcome-overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
-    <div class="welcome-card">
-      <button class="welcome-close" type="button" data-action="guide-dismiss" aria-label="Close quick start guide">×</button>
-      <span class="welcome-kicker">YOUR WORKSPACE IS READY</span>
-      <h2 id="welcome-title">A quick start for your PolicyMitra workspace</h2>
-      <p class="welcome-intro">Here are three useful first steps. You can come back to this guide from your profile.</p>
-      <div class="welcome-steps">
-        <article><span>01</span><div><h3>Connect your LIC report inbox</h3><p>Open Profile &amp; settings to link Gmail and import eligible LIC reports.</p></div></article>
-        <article><span>02</span><div><h3>Build your client list</h3><p>Add a client and policy manually, or scan a policy document to prefill details.</p></div></article>
-        <article><span>03</span><div><h3>Explore plans and premiums</h3><p>Search the plan catalog, review eligibility, and compare available illustrations.</p></div></article>
+        <div class="preview-wrap">
+        <div class="preview" aria-label="Illustration of a sample portfolio view">
+          <div class="preview-top"><span class="preview-dot"></span><span>Portfolio overview</span><small>Sample view</small></div>
+          <div class="preview-body">
+            <div class="preview-heading"><div><p class="preview-label">Workspace summary</p><strong>Upcoming premiums</strong></div><span class="preview-pill">This month</span></div>
+            <div class="preview-chart" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="preview-row"><span class="initials">AK</span><div><strong>Sample client A</strong><small>Policy record · Monthly</small></div><b>₹4,250</b></div>
+            <div class="preview-row"><span class="initials violet">SP</span><div><strong>Sample client B</strong><small>Policy record · Quarterly</small></div><b>₹7,800</b></div>
+            <div class="preview-note"><span aria-hidden="true">✓</span> Review due dates and contact details</div>
+          </div>
+        </div>
+        </div>
       </div>
-      <div class="welcome-actions"><button class="secondary" type="button" data-action="guide-dismiss">I’ll explore first</button><button class="primary" type="button" data-action="guide-profile">Open profile settings</button></div>
-      <a class="welcome-privacy" href="/privacy">Read the privacy notice</a>
-    </div>
-  </section>
-  <div id="toast" class="toast" role="status" hidden></div>
+    </section>
+    <section id="features" class="section wrap">
+      <p class="eyebrow">Workspace features</p>
+      <h2>Tools for everyday portfolio work</h2>
+      <div class="feature-grid">
+        <article><span class="number">01</span><h3>Client portfolios</h3><p>Keep policy numbers, payment frequencies, due dates and client contact details together.</p></article>
+        <article><span class="number">02</span><h3>Premium tracking</h3><p>Import eligible LIC reports from Gmail and review premium due lists and commission activity.</p></article>
+        <article><span class="number">03</span><h3>Client reminders</h3><p>Send a predefined upcoming payment notification when a client’s email and due date are recorded.</p></article>
+        <article><span class="number">04</span><h3>Plan information</h3><p>Explore the plan catalog and available premium illustrations for planning and comparison.</p></article>
+      </div>
+    </section>
+    <section id="workflow" class="workflow section">
+      <div class="wrap"><p class="eyebrow">Getting started</p><h2>How it works</h2>
+        <ol class="steps"><li><strong>Create your account</strong><span>Register and sign in to your workspace.</span></li><li><strong>Add client records</strong><span>Enter policies or connect Gmail to import eligible LIC reports.</span></li><li><strong>Review upcoming payments</strong><span>Check due dates and send a reminder when appropriate.</span></li></ol>
+        <a class="button button-dark" href="/workspace?signup=1">Create account <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+    <section id="faq" class="section wrap faq">
+      <p class="eyebrow">Common questions</p><h2>Frequently asked questions</h2>
+      <details><summary>Is PolicyMitra an official LIC service?</summary><p>No. PolicyMitra is an independent workspace. Confirm policy details and premiums against official LIC documents.</p></details>
+      <details><summary>Can I connect Gmail?</summary><p>Yes. After signing in, connect Gmail from Profile &amp; settings to import eligible LIC report emails.</p></details>
+      <details><summary>Can I send a client payment reminder?</summary><p>Yes. Save the client’s email and policy due date, then use the notification action in the client portfolio.</p></details>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="wrap footer-inner"><span>PolicyMitra · Independent agent workspace</span><nav aria-label="Legal"><a href="/privacy">Privacy notice</a><a href="/terms">Terms of use</a></nav></div></footer>
 </body>
 </html>
