@@ -85,6 +85,36 @@ test('refresh migrations queue both premium due and commission reports', () => {
   } finally { db.db.close(); }
 });
 
+test('prior reported due months are recovered from older premium lists', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    const insert = db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)');
+    for (const [id, month, received] of [['new', '12/2026', 200], ['old', '09/2026', 100]]) {
+      const fields = { clientName: 'Sample Person', policyNumber: '123456789', dueMonth: month,
+        frequency: 'Qly', planTerm: '165/17', premiumAmount: '500' };
+      const report = { documents: [{ rows: [fields] }] };
+      insert.run(agent, id, 'Premium due list', received, await seal(env, JSON.stringify(report), 'report:' + agent + ':' + id), 'test');
+      await queuePortfolioImport(db, agent, id).run();
+      await advancePortfolioImports(env, agent, 5, id);
+    }
+    const id = db.db.prepare('SELECT id FROM clients').get().id;
+    const getClient = async () => (await portfolioRoute(new Request('https://app.example/api/portfolio/clients/' + id), env, agent)).json();
+    let policy = (await getClient()).policies[0];
+    assert.equal(policy.dueMonth, '2026-12');
+    assert.equal(policy.previousDueMonth, '2026-09');
+    db.db.exec(readFileSync(new URL('../migrations/0017_refresh_previous_due_months.sql', import.meta.url), 'utf8'));
+    assert.equal(db.db.prepare("SELECT COUNT(*) n FROM portfolio_imports WHERE state='pending'").get().n, 2);
+    await advancePortfolioImports(env, agent, 5, 'old');
+    await advancePortfolioImports(env, agent, 5, 'new');
+    policy = (await getClient()).policies[0];
+    assert.equal(policy.dueMonth, '2026-12');
+    assert.equal(policy.previousDueMonth, '2026-09');
+  } finally { db.db.close(); }
+});
+
 test('report status follows automatic import progress', () => {
   assert.equal(reportImportStatus({ reviewed: 0, import_state: 'done' }), 'Processed');
   assert.equal(reportImportStatus({ import_state: 'pending' }), 'Processing');

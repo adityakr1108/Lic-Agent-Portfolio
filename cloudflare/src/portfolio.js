@@ -72,6 +72,7 @@ function cleanFields(input, contact) {
   for (const k of ['commencementDate', 'maturityDate', 'dueDate']) f[k] = dateValue(input?.[k]);
   for (const k of ['premiumAmount', 'sumAssured']) f[k] = amount(input?.[k]);
   f.dueMonth = monthValue(input?.dueMonth);
+  f.previousDueMonth = monthValue(input?.previousDueMonth);
   for (const k of ['planTerm', 'frequency', 'flag']) if (text(input?.[k])) f[k] = text(input[k], 100);
   if (contact) for (const k of ['email', 'phone']) f[k] = text(input?.[k], 100);
   return f;
@@ -204,7 +205,9 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
   for (const k of ['premiumAmount', 'sumAssured']) {
     if (text(input?.[k]) && !amount(input[k])) return reply({ error: 'Use a valid amount for ' + k + '.' }, 400);
   }
-  if (text(input?.dueMonth) && !monthValue(input.dueMonth)) return reply({ error: 'Use a valid due month.' }, 400);
+  for (const k of ['dueMonth', 'previousDueMonth']) {
+    if (text(input?.[k]) && !monthValue(input[k])) return reply({ error: 'Use a valid ' + k + '.' }, 400);
+  }
   const f = cleanFields(input, contact);
   if (!f.clientName || !/^[A-Z0-9/-]{6,30}$/i.test(f.policyNumber) || !/\d/.test(f.policyNumber)) {
     return reply({ error: 'Client name and a valid policy number are required.' }, 400);
@@ -237,6 +240,13 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
   const oldPolicy = existingPolicy ? JSON.parse(await open(env, existingPolicy.data_cipher, 'policy:' + agent + ':' + policyId)) : {};
   const policy = { ...oldPolicy };
   const older = automatic && oldPolicy.sourceReceivedAt && draft.received_at < oldPolicy.sourceReceivedAt;
+  const previousMonth = monthValue(oldPolicy.previousDueMonth);
+  const currentMonth = monthValue(oldPolicy.dueMonth);
+  if (f.dueMonth && currentMonth && f.dueMonth !== currentMonth) {
+    if (!older) policy.previousDueMonth = currentMonth;
+    else if (f.dueMonth < currentMonth && (!previousMonth || f.dueMonth > previousMonth)) policy.previousDueMonth = f.dueMonth;
+  }
+  if (!automatic && f.previousDueMonth) policy.previousDueMonth = f.previousDueMonth;
   for (const k of ['policyNumber', 'planName', 'planTerm', 'premiumAmount', 'frequency', 'commencementDate', 'maturityDate', 'dueDate', 'dueMonth', 'flag', 'sumAssured', 'status']) {
     if (f[k] && (!older || !policy[k])) policy[k] = f[k];
   }

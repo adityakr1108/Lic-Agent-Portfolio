@@ -165,6 +165,7 @@ const entryFields = [
   ['clientId','Client ID','text'], ['phone','Mobile number','tel'], ['email','Email address','email'],
   ['planName','Plan name','text'], ['planTerm','Plan / term','text'], ['premiumAmount','Premium amount (INR)','number'],
   ['frequency','Payment frequency','text'], ['dueDate','Next due date','date'], ['dueMonth','Due month (MM/YYYY)','text'],
+  ['previousDueMonth','Previous premium due month (MM/YYYY)','text'],
   ['commencementDate','Commencement date','date'], ['maturityDate','Maturity date','date'],
   ['sumAssured','Sum assured (INR)','number'], ['status','Policy status','text']
 ];
@@ -474,13 +475,18 @@ function customers() {
       + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="client-card-grid">'
         + portfolio.clients.map(c => {
           const policies = c.policies || [];
-          const due = [...new Set(policies.map(p => p.dueDate || p.dueMonth).filter(Boolean))];
           return '<article class="client-card"><div class="client-card-head"><div class="client-avatar">' + esc(initials(c.clientName)) + '</div>'
             + '<div class="client-identity"><span>CLIENT PORTFOLIO</span><h3>' + esc(c.clientName) + '</h3><p>' + (c.clientId ? 'Client ID · ' + esc(c.clientId) : 'Client ID not recorded') + '</p></div>'
             + '<span class="client-policy-count">' + policies.length + (policies.length === 1 ? ' policy' : ' policies') + '</span></div>'
-            + '<div class="client-card-body"><div class="client-card-label">POLICY NUMBERS</div>'
-            + (policies.length ? '<div class="client-policy-list">' + policies.map(p => '<span class="client-policy-chip">' + esc(p.policyNumber || 'Number unavailable') + '</span>').join('') + '</div>' : '<p class="client-card-empty">No policy numbers recorded</p>')
-            + '<div class="client-due-row"><span>Due date / month</span><strong>' + esc(due.join(' · ') || '—') + '</strong></div></div>'
+            + '<div class="client-card-body">'
+            + (policies.length ? policies.map(p => '<section class="client-policy-detail"><div class="client-card-label">POLICY NUMBER</div>'
+              + '<span class="client-policy-chip">' + esc(p.policyNumber || 'Number unavailable') + '</span>'
+              + '<dl class="client-policy-facts">'
+              + [['Payment frequency', p.frequency], ['Plan / term', p.planTerm], ['Previous premium due month', p.previousDueMonth],
+                ['Last reported due month (FUP)', p.dueMonth], ['Next due date', p.dueDate],
+                ['Premium amount (INR)', p.premiumAmount != null && p.premiumAmount !== '' ? money(p.premiumAmount) : '']]
+                .map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value || 'Not recorded') + '</dd></div>').join('')
+              + '</dl></section>').join('') : '<p class="client-card-empty">No policies recorded</p>') + '</div>'
             + '<div class="client-card-foot"><button class="text-button" data-client="' + esc(c.id) + '" aria-label="Open portfolio for ' + esc(c.clientName) + '">Open portfolio ' + icon('arrow') + '</button></div></article>';
         }).join('')
       + '</div>' : '<div class="empty">' + (clientQuery ? 'No clients match your search.' : 'No client portfolios yet. Check Gmail sync in your profile.') + '</div>') + '</section>'
@@ -556,7 +562,7 @@ const portfolioFields = [
   ['clientName', 'Client name'], ['clientId', 'Client ID'], ['policyNumber', 'Policy number'],
   ['planName', 'Policy or plan name'], ['premiumAmount', 'Premium amount (INR)'], ['frequency', 'Payment frequency'],
   ['commencementDate', 'Commencement date'], ['maturityDate', 'Maturity date'], ['dueDate', 'Premium due date'],
-  ['dueMonth', 'Premium due month'], ['planTerm', 'Plan / term'],
+  ['dueMonth', 'Premium due month'], ['previousDueMonth', 'Previous premium due month'], ['planTerm', 'Plan / term'],
   ['sumAssured', 'Sum assured (INR)'], ['status', 'Policy status']
 ];
 function upcomingTable(rows) {

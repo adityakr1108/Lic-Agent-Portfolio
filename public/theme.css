@@ -863,3 +863,8 @@ html:has(.overlay:not([hidden]) .policy-drawer) { overflow: hidden; }
   .premium-calc-plan-card strong { font-size: 14px; }
   .premium-calc-plan-card small { font-size: 12px; }
 }
+.client-policy-detail + .client-policy-detail { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.client-policy-detail .client-policy-chip { display: inline-block; margin-top: 7px; }
+.client-policy-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; }
+.client-policy-facts dt { color: var(--muted); font-size: 12px; }
+.client-policy-facts dd { margin: 3px 0 0; font-weight: 650; font-size: 13px; overflow-wrap: anywhere; }
