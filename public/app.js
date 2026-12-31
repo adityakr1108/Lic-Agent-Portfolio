@@ -77,14 +77,12 @@ let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
 let clientSuggestions = [];
-let authMode = 'signin';
-let showAuthForm = false;
+let authMode = new URLSearchParams(location.search).has('signup') ? 'signup' : 'signin';
 let signupEmail = '';
 let scanRun = 0;
 let scanPending = [];
 let scanText = '';
 const main = document.querySelector('#main-content');
-const publicHome = main.querySelector('.public-home')?.cloneNode(true);
 const overlay = document.querySelector('#overlay');
 const searchInput = document.querySelector('#global-search');
 
@@ -1334,11 +1332,7 @@ function render() {
   const searchFocus = ['client-search', 'activity-search'].includes(focused?.id)
     ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd } : null;
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
-  if (state.cloud && !state.signedIn) {
-    if (showAuthForm) main.innerHTML = accountPage();
-    else if (publicHome) main.replaceChildren(publicHome.cloneNode(true));
-    return;
-  }
+  if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
   if (state.cloud && !state.connected && ['payments', 'customers'].includes(page)) page = 'profile';
   main.dataset.workspacePage = page;
   const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', compare: 'Compare plans', advisor: 'Plan advisor', calculator: 'Premium calculator', search: 'Search' };
@@ -1524,9 +1518,9 @@ document.addEventListener('click', async e => {
     else closePayment();
   }
   if (action === 'show-signin' || action === 'show-signup') {
-    showAuthForm = true; authMode = action === 'show-signin' ? 'signin' : 'signup'; render();
+    authMode = action === 'show-signin' ? 'signin' : 'signup'; render();
   }
-  if (action === 'show-home') { showAuthForm = false; authMode = 'signin'; render(); }
+  if (action === 'show-home') location.href = '/';
   if (action === 'logout') {
     try { await api('/api/auth/logout', {}); clearOfflineCopies(); location.href = '/'; } catch (err) { toast(err.message); }
   }
@@ -1814,15 +1808,14 @@ try {
   if (state.cloud && state.connected) loadPortfolio();
   const auth = new URLSearchParams(location.search).get('auth');
   if (auth) {
-    history.replaceState({}, '', '/');
+    history.replaceState({}, '', '/workspace');
     if (auth === 'connected') { navigate('profile'); toast('Gmail linked. Your first sync has been requested.'); }
     else {
-      if (auth === 'unregistered') { showAuthForm = true; authMode = 'signup'; render(); }
+      if (auth === 'unregistered') { authMode = 'signup'; render(); }
       toast(auth === 'unregistered' ? 'Sign up with your registered email first.' : auth === 'disconnect-first' ? 'Disconnect the current Gmail account first.' : 'Google authorization could not be completed. Check configuration or try again.');
     }
   }
 } catch {
   document.body.classList.add('auth-only');
-  if (publicHome) main.replaceChildren(publicHome.cloneNode(true));
-  else main.innerHTML = '<div class="empty">Unable to load the workspace. Refresh to try again.</div>';
+  main.innerHTML = '<div class="empty">Unable to load the workspace. <a href="/workspace">Try again</a> or <a href="/">return home</a>.</div>';
 }

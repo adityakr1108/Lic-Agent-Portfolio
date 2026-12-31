@@ -16,12 +16,14 @@ test('sitemap lists canonical public pages and robots advertises it', () => {
   }
 });
 
-test('homepage contains useful public content before JavaScript runs', () => {
+test('homepage is a standalone public page without workspace requests', () => {
   const html = readPublic('index.html');
-  const home = html.match(/<section class="public-home"[\s\S]*?<\/section>\s*<\/main>/)?.[0];
-  assert.ok(home, 'public homepage is present in the initial HTML');
-  for (const text of ['Client portfolios', 'Premium tracking', 'Agent notifications', 'Sign in with Google']) {
-    assert.ok(home.includes(text), text);
+  for (const text of ['Client portfolios', 'Premium tracking', 'Client reminders', 'href="/workspace"']) {
+    assert.ok(html.includes(text), text);
   }
-  assert.ok(home.includes('href="/privacy"') && home.includes('href="/terms"'));
+  assert.ok(html.includes('href="/privacy"') && html.includes('href="/terms"'));
+  assert.doesNotMatch(html, /<script\b|\/api\/state|app\.js/i);
+  const workspace = readPublic('workspace.html');
+  assert.ok(workspace.includes('<meta name="robots" content="noindex">'));
+  assert.ok(workspace.includes('src="/app.js"'));
 });
