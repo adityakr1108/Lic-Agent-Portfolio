@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111d39">
-  <title>PolicyMitra</title>
+  <title>PolicyMitra · Insurance Agent Workspace</title>
   <link rel="canonical" href="https://policymitra.adityakr1108.tech/">
   <meta name="application-name" content="PolicyMitra">
   <meta property="og:site_name" content="PolicyMitra">
@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/theme.css">
   <script src="/app.js" type="module"></script>
 </head>
-<body>
+<body class="auth-only">
   <a class="skip-link" href="#main-content">Skip to content</a>
   <div class="shell">
     <aside class="sidebar" id="sidebar">
@@ -55,9 +55,15 @@
           <img src="/brand-mark.svg" width="64" height="64" alt="" fetchpriority="high">
           <p class="auth-eyebrow">INDEPENDENT AGENT WORKSPACE</p>
           <h1 id="public-home-title">PolicyMitra</h1>
-          <p>Organize client policy records, review LIC reports, and explore insurance plan information in one private workspace.</p>
+          <h2>Client and premium management for insurance agents</h2>
+          <p>Organize client policy records, review LIC premium due lists and commission reports, and explore insurance plan information in one workspace.</p>
+          <div class="public-features">
+            <section><h3>Client portfolios</h3><p>Keep policy numbers, payment frequencies, due dates and client contact details together.</p></section>
+            <section><h3>Premium tracking</h3><p>Import eligible LIC reports from Gmail and review upcoming premium dates and payment activity.</p></section>
+            <section><h3>Agent notifications</h3><p>Send a predefined upcoming payment reminder to a client when their email and due date are recorded.</p></section>
+          </div>
           <p class="public-home-note">An independent tool for insurance agents. Not an official LIC website or service.</p>
-          <nav aria-label="PolicyMitra information"><a href="/auth/signin">Sign in</a><a href="/privacy">Privacy notice</a><a href="/terms">Terms of use</a></nav>
+          <nav aria-label="PolicyMitra information"><a class="primary" href="/auth/signin">Sign in with Google</a><button class="secondary" type="button" data-action="show-signup">Create account</button><a href="/privacy">Privacy notice</a><a href="/terms">Terms of use</a></nav>
         </section>
       </main>
     </div>

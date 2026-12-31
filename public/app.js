@@ -78,11 +78,13 @@ let linkSearchTimer;
 let linkSearchId = 0;
 let clientSuggestions = [];
 let authMode = 'signin';
+let showAuthForm = false;
 let signupEmail = '';
 let scanRun = 0;
 let scanPending = [];
 let scanText = '';
 const main = document.querySelector('#main-content');
+const publicHome = main.querySelector('.public-home')?.cloneNode(true);
 const overlay = document.querySelector('#overlay');
 const searchInput = document.querySelector('#global-search');
 
@@ -276,7 +278,7 @@ function accountPage() {
     + (authMode !== 'verify' ? '<div class="auth-switch"><span>' + (authMode === 'signin' ? 'New to PolicyMitra?' : 'Already have an account?')
       + '</span><button type="button" data-action="' + (authMode === 'signin' ? 'show-signup' : 'show-signin') + '">'
       + (authMode === 'signin' ? 'Create account' : 'Sign in') + '</button></div>' : '')
-    + '<footer class="auth-footer"><a href="/privacy">Privacy notice</a><span>·</span><a href="/terms">Terms of use</a></footer></section>'
+    + '<footer class="auth-footer"><button type="button" data-action="show-home">Home</button><a href="/privacy">Privacy notice</a><span>·</span><a href="/terms">Terms of use</a></footer></section>'
     + '<aside class="auth-aside"><img class="auth-aside-mark" src="/brand-mark.svg" alt=""><p>YOUR BUSINESS, IN GOOD HANDS</p>'
     + '<h2>A clearer way to manage your book of business.</h2><span>Organize client records, policy details and premium activity in one private workspace.</span>'
     + '<div class="auth-aside-foot">PolicyMitra <span>Independent agent workspace</span></div></aside></section>';
@@ -1332,7 +1334,11 @@ function render() {
   const searchFocus = ['client-search', 'activity-search'].includes(focused?.id)
     ? { id: focused.id, start: focused.selectionStart, end: focused.selectionEnd } : null;
   document.body.classList.toggle('auth-only', Boolean(state.cloud && !state.signedIn));
-  if (state.cloud && !state.signedIn) { main.innerHTML = accountPage(); return; }
+  if (state.cloud && !state.signedIn) {
+    if (showAuthForm) main.innerHTML = accountPage();
+    else if (publicHome) main.replaceChildren(publicHome.cloneNode(true));
+    return;
+  }
   if (state.cloud && !state.connected && ['payments', 'customers'].includes(page)) page = 'profile';
   main.dataset.workspacePage = page;
   const titles = { overview: 'Overview', payments: 'Payments', customers: 'Clients', profile: 'Profile & settings', schemes: 'Policy schemes', compare: 'Compare plans', advisor: 'Plan advisor', calculator: 'Premium calculator', search: 'Search' };
@@ -1518,8 +1524,9 @@ document.addEventListener('click', async e => {
     else closePayment();
   }
   if (action === 'show-signin' || action === 'show-signup') {
-    authMode = action === 'show-signin' ? 'signin' : 'signup'; render();
+    showAuthForm = true; authMode = action === 'show-signin' ? 'signin' : 'signup'; render();
   }
+  if (action === 'show-home') { showAuthForm = false; authMode = 'signin'; render(); }
   if (action === 'logout') {
     try { await api('/api/auth/logout', {}); clearOfflineCopies(); location.href = '/'; } catch (err) { toast(err.message); }
   }
@@ -1809,6 +1816,13 @@ try {
   if (auth) {
     history.replaceState({}, '', '/');
     if (auth === 'connected') { navigate('profile'); toast('Gmail linked. Your first sync has been requested.'); }
-    else { toast(auth === 'unregistered' ? 'Sign up with your registered email first.' : auth === 'disconnect-first' ? 'Disconnect the current Gmail account first.' : 'Google authorization could not be completed. Check configuration or try again.'); }
+    else {
+      if (auth === 'unregistered') { showAuthForm = true; authMode = 'signup'; render(); }
+      toast(auth === 'unregistered' ? 'Sign up with your registered email first.' : auth === 'disconnect-first' ? 'Disconnect the current Gmail account first.' : 'Google authorization could not be completed. Check configuration or try again.');
+    }
   }
-} catch { main.innerHTML = '<div class="empty">Unable to load the workspace. Refresh to try again.</div>'; }
+} catch {
+  document.body.classList.add('auth-only');
+  if (publicHome) main.replaceChildren(publicHome.cloneNode(true));
+  else main.innerHTML = '<div class="empty">Unable to load the workspace. Refresh to try again.</div>';
+}

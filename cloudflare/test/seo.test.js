@@ -15,3 +15,13 @@ test('sitemap lists canonical public pages and robots advertises it', () => {
     assert.ok(readPublic(file).includes('rel="canonical" href="' + origin + path + '"'));
   }
 });
+
+test('homepage contains useful public content before JavaScript runs', () => {
+  const html = readPublic('index.html');
+  const home = html.match(/<section class="public-home"[\s\S]*?<\/section>\s*<\/main>/)?.[0];
+  assert.ok(home, 'public homepage is present in the initial HTML');
+  for (const text of ['Client portfolios', 'Premium tracking', 'Agent notifications', 'Sign in with Google']) {
+    assert.ok(home.includes(text), text);
+  }
+  assert.ok(home.includes('href="/privacy"') && home.includes('href="/terms"'));
+});
