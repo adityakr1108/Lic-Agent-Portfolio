@@ -276,7 +276,7 @@ function accountPage() {
     + (authMode !== 'verify' ? '<div class="auth-switch"><span>' + (authMode === 'signin' ? 'New to PolicyMitra?' : 'Already have an account?')
       + '</span><button type="button" data-action="' + (authMode === 'signin' ? 'show-signup' : 'show-signin') + '">'
       + (authMode === 'signin' ? 'Create account' : 'Sign in') + '</button></div>' : '')
-    + '<footer class="auth-footer"><a href="/privacy.html">Privacy notice</a><span>·</span><a href="/terms.html">Terms of use</a></footer></section>'
+    + '<footer class="auth-footer"><a href="/privacy">Privacy notice</a><span>·</span><a href="/terms">Terms of use</a></footer></section>'
     + '<aside class="auth-aside"><img class="auth-aside-mark" src="/brand-mark.svg" alt=""><p>YOUR BUSINESS, IN GOOD HANDS</p>'
     + '<h2>A clearer way to manage your book of business.</h2><span>Organize client records, policy details and premium activity in one private workspace.</span>'
     + '<div class="auth-aside-foot">PolicyMitra <span>Independent agent workspace</span></div></aside></section>';
@@ -597,7 +597,7 @@ function gmailSettingsCard() {
         <button class="secondary" data-action="refresh-profile">Refresh status</button><span>Automatic sync every 3 days</span></div>`
     : `<p>Connect an approved inbox to import reports from <strong>automailer.sdc@licindia.com</strong>.</p>
       ${state.configured ? '<button class="primary" data-action="authorize">Connect Gmail</button>' : '<p>Ask your workspace administrator to finish the Gmail setup.</p>'}`}
-    <a class="settings-privacy-link" href="/privacy.html" target="_blank" rel="noopener">Read the privacy notice</a></section>`;
+    <a class="settings-privacy-link" href="/privacy" target="_blank" rel="noopener">Read the privacy notice</a></section>`;
 }
 function unrecognizedReportList() {
   const list = unrecognizedReports;
