@@ -23,7 +23,7 @@ export async function agentProfile(env, email) {
   const row = await one(env.DB, 'SELECT profile_cipher FROM registrations WHERE email=?', email);
   if (!row) return null;
   const profile = JSON.parse(await open(env, row.profile_cipher, 'registration:' + email));
-  return { name: profile.name || '', mobile: profile.mobile || '', agentCode: profile.agentCode || profile.clientId || '' };
+  return { name: profile.name || '', mobile: profile.mobile || '', agentCode: profile.agentCode || profile.clientId || '', email };
 }
 async function limit(env, value, max, period) {
   const key = await indexHash(await indexKey(env), 'auth-limit', value), now = Date.now();
@@ -69,7 +69,7 @@ export async function authRoute(request, env) {
       }
       const cipher = await seal(env, JSON.stringify({ name, mobile, clientId: agentCode }), 'registration:' + email);
       await run(db, 'UPDATE registrations SET profile_cipher=? WHERE email=?', cipher, email);
-      return reply({ profile: { name, mobile, agentCode } });
+      return reply({ profile: { name, mobile, agentCode, email } });
     }
     const email = String(input.email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return reply({ error: 'Enter a valid email.' }, 400);
