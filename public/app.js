@@ -259,7 +259,7 @@ function mainAction() {
 function accountPage() {
   const heading = authMode === 'signin' ? 'Welcome back' : authMode === 'signup' ? 'Create your workspace' : 'Verify your email';
   const body = authMode === 'signin'
-    ? '<p class="auth-copy">Sign in with the Google account registered for your LIC workspace.</p><a class="primary auth-google" href="/auth/signin"><span class="google-g">G</span>Continue with Google</a>'
+    ? '<p class="auth-copy">Sign in with the Google account registered for your PolicyMitra workspace.</p><a class="primary auth-google" href="/auth/signin"><svg class="google-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.5-.1-2.9-.4-4.3H24v8.1h11a9.4 9.4 0 0 1-4.1 6.2v5.2h6.6c3.9-3.6 6.1-8.8 6.1-15.2z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.2c-1.8 1.2-4.1 1.9-6.9 1.9-5.3 0-9.8-3.6-11.4-8.5H5.8v5.3A20.4 20.4 0 0 0 24 44z"/><path fill="#FBBC05" d="M12.6 27.3a12 12 0 0 1 0-7.6v-5.3H5.8a20 20 0 0 0 0 18.2z"/><path fill="#EA4335" d="M24 11.2c3 0 5.7 1 7.8 3l5.9-5.9A19.5 19.5 0 0 0 24 3 20.4 20.4 0 0 0 5.8 14.4l6.8 5.3c1.6-4.9 6.1-8.5 11.4-8.5z"/></svg>Continue with Google</a>'
     : authMode === 'signup'
       ? '<p class="auth-copy">Set up your secure workspace to manage clients and policies.</p><form id="signup-form" class="auth-form">'
         + '<label>Agent / client ID<input name="clientId" required maxlength="80" autocomplete="username" placeholder="Enter your registered ID"></label>'
@@ -270,15 +270,21 @@ function accountPage() {
       : '<p class="auth-copy">Enter the six-digit code sent to <strong>' + esc(signupEmail) + '</strong>.</p>'
         + '<form id="verify-form" class="auth-form"><label>Email verification code<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="000000"></label>'
         + '<button class="primary" type="submit">Verify email</button></form>';
-  return '<section class="auth-shell" aria-labelledby="auth-page-title"><section class="auth-card"><div class="auth-brand"><img class="account-mark" src="/brand-mark.svg" alt=""><span>'
+  return '<section class="auth-shell" aria-labelledby="auth-page-title"><div class="auth-main">'
+    + '<header class="auth-top"><a class="auth-back" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7"/></svg>Back</a></header>'
+    + '<section class="auth-card"><div class="auth-brand"><img class="account-mark" src="/brand-mark.svg" alt=""><span>'
     + 'PolicyMitra<small>Independent agent workspace</small></span></div>'
-    + '<div class="auth-eyebrow">SECURE WORKSPACE ACCESS</div><h1 id="auth-page-title">PolicyMitra</h1><h2 class="auth-mode-title">' + heading + '</h2>' + body
+    + '<div class="auth-eyebrow">WORKSPACE ACCESS</div><h1 id="auth-page-title">' + heading + '</h1>' + body
     + (authMode !== 'verify' ? '<div class="auth-switch"><span>' + (authMode === 'signin' ? 'New to PolicyMitra?' : 'Already have an account?')
       + '</span><button type="button" data-action="' + (authMode === 'signin' ? 'show-signup' : 'show-signin') + '">'
       + (authMode === 'signin' ? 'Create account' : 'Sign in') + '</button></div>' : '')
-    + '<footer class="auth-footer"><button type="button" data-action="show-home">Home</button><a href="/privacy">Privacy notice</a><span>·</span><a href="/terms">Terms of use</a></footer></section>'
-    + '<aside class="auth-aside"><img class="auth-aside-mark" src="/brand-mark.svg" alt=""><p>YOUR BUSINESS, IN GOOD HANDS</p>'
-    + '<h2>A clearer way to manage your book of business.</h2><span>Organize client records, policy details and premium activity in one private workspace.</span>'
+    + '</section><footer class="auth-footer"><a href="/privacy">Privacy notice</a><span>·</span><a href="/terms">Terms of use</a></footer></div>'
+    + '<aside class="auth-aside" aria-label="About PolicyMitra"><div class="auth-visual">'
+    + '<div class="auth-aside-copy"><p>POLICYMITRA WORKSPACE</p><h2>Your client portfolio, clearly organized.</h2>'
+    + '<span>Keep policy details, upcoming premiums and client communication together.</span></div>'
+    + '<div class="auth-preview" aria-hidden="true"><div class="auth-preview-head"><img src="/brand-mark.svg" alt=""><div>Portfolio overview<small>Sample workspace</small></div><i></i></div>'
+    + '<div class="auth-preview-label">UPCOMING PREMIUMS</div><div class="auth-preview-row"><b>AC</b><span>Sample client A<small>Monthly premium</small></span><strong>₹4,250</strong></div>'
+    + '<div class="auth-preview-row"><b>BC</b><span>Sample client B<small>Quarterly premium</small></span><strong>₹7,800</strong></div></div></div>'
     + '<div class="auth-aside-foot">PolicyMitra <span>Independent agent workspace</span></div></aside></section>';
 }
 function relevantRows() {
