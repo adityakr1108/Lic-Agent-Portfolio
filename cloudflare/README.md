@@ -24,6 +24,8 @@ The Worker serves the agent application and uses D1 for accounts, encrypted Gmai
    - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (optional), for a one-hour cache of listed LIC catalog rows used by Plan advisor. Set both as Worker secrets; the advisor falls back to D1 if Redis is missing or unavailable. Use the Upstash REST URL and token, not the TCP `REDIS_URL`, in Cloudflare Workers.
 5. Signup verifies ownership of the entered email by a ten-minute OTP. The entered agent ID and mobile number are self-declared. No LIC registry or mobile verification service is connected.
 
+Client premium notifications use a fixed HTML and text template with the agent’s name, code and mobile number from their profile. The agent selects Send upcoming payment notification on a saved policy. A client email and a recorded due date or month are required. Notifications use `no-reply@mail.adityakr1108.tech` and the Worker’s `RESEND_API_KEY`. Verify the sending domain in Resend. Signup OTP delivery remains unchanged.
+
 Generate a key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Back it up securely. Changing it makes existing encrypted data unreadable without migration.
 
 ## Deploy

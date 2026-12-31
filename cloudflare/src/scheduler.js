@@ -1,13 +1,15 @@
 import { runTick } from './pipeline.js';
 import { runGmailTick, advanceManualSync } from './gmail.js';
 import { SOURCES } from './source.js';
-import { advancePortfolioImports } from './portfolio.js';
+import { advancePortfolioImports, indexPolicyPrefixes } from './portfolio.js';
 
 const DAY = 86400000;
 const one = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
 const run = (db, sql, ...args) => db.prepare(sql).bind(...args).run();
 export async function scheduledWork(env, now = Date.now()) {
   const db = env.DB, date = new Date(now);
+  try { await indexPolicyPrefixes(env); }
+  catch { console.error('Policy suggestion indexing will be retried.'); }
   try { await advancePortfolioImports(env, null, 5); }
   catch { console.error('Portfolio import will be retried.'); }
   const month = date.toISOString().slice(0, 7);

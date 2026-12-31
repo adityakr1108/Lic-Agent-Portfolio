@@ -3,7 +3,7 @@ import { load } from 'cheerio/slim';
 import { seal, open } from './vault.js';
 import { queuePortfolioImport, advancePortfolioImports } from './portfolio.js';
 import { pdfLines, tableRows, layoutSummary } from './report-tables.js';
-import { appSession } from './auth.js';
+import { appSession, agentProfile } from './auth.js';
 
 export const LIC_SENDER = 'automailer.sdc@licindia.com';
 
@@ -352,9 +352,10 @@ export async function gmailRoute(request, env, ctx) {
 export async function gmailState(request, env) {
   const email = await session(request, env);
   const registered = await appSession(request, env);
-  if (!email) return { cloud: true, signedIn: Boolean(registered), registered, configured: configured(env), connected: false, account: null, mode: 'cloud', rows: [] };
+  const profile = await agentProfile(env, registered);
+  if (!email) return { cloud: true, signedIn: Boolean(registered), registered, agentProfile: profile, configured: configured(env), connected: false, account: null, mode: 'cloud', rows: [] };
   const account = await one(env.DB, 'SELECT last_sync_at,last_error FROM gmail_accounts WHERE email=?', email);
-  return { cloud: true, signedIn: true, registered, configured: true, connected: true, account: email, mode: 'cloud', rows: [],
+  return { cloud: true, signedIn: true, registered, agentProfile: profile, configured: true, connected: true, account: email, mode: 'cloud', rows: [],
     lastSync: account?.last_sync_at ? new Date(account.last_sync_at).toISOString() : null, error: account?.last_error || null };
 }
 

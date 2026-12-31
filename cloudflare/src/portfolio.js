@@ -2,6 +2,8 @@ import { seal, open, indexKey, indexHash } from './vault.js';
 import { activityFields, isClientActivity, clientActivityFields } from './report-tables.js';
 import { scanCandidates } from './scan-parser.js';
 import { indexedPaymentPage, paymentIndexPending } from './payment-index.js';
+import { sendPaymentEmail } from './payment-email.js';
+import { appSession, agentProfile } from './auth.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -73,6 +75,7 @@ function cleanFields(input, contact) {
   for (const k of ['commencementDate', 'maturityDate', 'dueDate']) f[k] = dateValue(input?.[k]);
   for (const k of ['premiumAmount', 'sumAssured']) f[k] = amount(input?.[k]);
   f.dueMonth = monthValue(input?.dueMonth);
+  f.previousDueMonth = monthValue(input?.previousDueMonth);
   for (const k of ['planTerm', 'frequency', 'flag']) if (text(input?.[k])) f[k] = text(input[k], 100);
   if (contact) for (const k of ['email', 'phone']) f[k] = text(input?.[k], 100);
   return f;
@@ -80,11 +83,28 @@ function cleanFields(input, contact) {
 function tokens(value) {
   return [...new Set(text(value, 200).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])].slice(0, 20);
 }
+export function policyPrefixWords(value) {
+  return tokens(value).flatMap(w => Array.from({ length: Math.max(0, Math.min(w.length, 30) - 1) }, (_, i) => w.slice(0, i + 2)));
+}
+// Gradually extend the search index for policies created before prefix search.
+export async function indexPolicyPrefixes(env, limit = 10) {
+  const rows = await all(env.DB, 'SELECT agent_id,id,client_id,data_cipher FROM client_policies WHERE prefix_indexed=0 LIMIT ?', limit);
+  if (!rows.length) return;
+  const key = await indexKey(env);
+  for (const row of rows) {
+    const policy = JSON.parse(await open(env, row.data_cipher, 'policy:' + row.agent_id + ':' + row.id));
+    const hashes = await Promise.all(policyPrefixWords(policy.policyNumber).map(w => indexHash(key, row.agent_id, 'word:' + w)));
+    await env.DB.batch([
+      stmt(env.DB, 'INSERT OR IGNORE INTO portfolio_search(agent_id,client_id,token_hash) SELECT ?,?,value FROM json_each(?)', row.agent_id, row.client_id, JSON.stringify(hashes)),
+      stmt(env.DB, 'UPDATE client_policies SET prefix_indexed=1 WHERE agent_id=? AND id=?', row.agent_id, row.id)
+    ]);
+  }
+}
 async function searchStatements(db, key, agent, clientId, fields, policies) {
   const names = tokens(fields.clientName).flatMap(w => [
     w, ...Array.from({ length: Math.max(0, Math.min(w.length, 30) - 1) }, (_, i) => w.slice(0, i + 2))
   ]);
-  const words = [...new Set([...names, ...[fields.clientId, ...policies].flatMap(tokens)])];
+  const words = [...new Set([...names, ...[fields.clientId, ...policies].flatMap(tokens), ...policies.flatMap(policyPrefixWords)])];
   const hashes = await Promise.all(words.map(w => indexHash(key, agent, 'word:' + w)));
   return [
     stmt(db, 'DELETE FROM portfolio_search WHERE agent_id=? AND client_id=?', agent, clientId),
@@ -205,7 +225,9 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
   for (const k of ['premiumAmount', 'sumAssured']) {
     if (text(input?.[k]) && !amount(input[k])) return reply({ error: 'Use a valid amount for ' + k + '.' }, 400);
   }
-  if (text(input?.dueMonth) && !monthValue(input.dueMonth)) return reply({ error: 'Use a valid due month.' }, 400);
+  for (const k of ['dueMonth', 'previousDueMonth']) {
+    if (text(input?.[k]) && !monthValue(input[k])) return reply({ error: 'Use a valid ' + k + '.' }, 400);
+  }
   const f = cleanFields(input, contact);
   if (!f.clientName || !/^[A-Z0-9/-]{6,30}$/i.test(f.policyNumber) || !/\d/.test(f.policyNumber)) {
     return reply({ error: 'Client name and a valid policy number are required.' }, 400);
@@ -238,6 +260,13 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
   const oldPolicy = existingPolicy ? JSON.parse(await open(env, existingPolicy.data_cipher, 'policy:' + agent + ':' + policyId)) : {};
   const policy = { ...oldPolicy };
   const older = automatic && oldPolicy.sourceReceivedAt && draft.received_at < oldPolicy.sourceReceivedAt;
+  const previousMonth = monthValue(oldPolicy.previousDueMonth);
+  const currentMonth = monthValue(oldPolicy.dueMonth);
+  if (f.dueMonth && currentMonth && f.dueMonth !== currentMonth) {
+    if (!older) policy.previousDueMonth = currentMonth;
+    else if (f.dueMonth < currentMonth && (!previousMonth || f.dueMonth > previousMonth)) policy.previousDueMonth = f.dueMonth;
+  }
+  if (!automatic && f.previousDueMonth) policy.previousDueMonth = f.previousDueMonth;
   for (const k of ['policyNumber', 'planName', 'planTerm', 'premiumAmount', 'frequency', 'commencementDate', 'maturityDate', 'dueDate', 'dueMonth', 'flag', 'sumAssured', 'status']) {
     if (f[k] && (!older || !policy[k])) policy[k] = f[k];
   }
@@ -256,6 +285,7 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
       ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher,due_date=excluded.due_date,due_month=excluded.due_month,updated_at=excluded.updated_at`,
       agent, policyId, clientId, policyHash, await seal(env, JSON.stringify(policy), 'policy:' + agent + ':' + policyId), policy.dueDate || null, policy.dueMonth || null, now),
     ...await searchStatements(env.DB, key, agent, clientId, profile, numbers),
+    stmt(env.DB, 'UPDATE client_policies SET prefix_indexed=1 WHERE agent_id=? AND id=?', agent, policyId),
   ];
   if (!automatic) ops.push(stmt(env.DB, "UPDATE portfolio_drafts SET state='accepted' WHERE agent_id=? AND id=? AND state='pending'", agent, draft.id));
   await env.DB.batch(ops);
@@ -377,6 +407,15 @@ export async function portfolioRoute(request, env, agent) {
   const url = new URL(request.url), path = url.pathname;
   if (!agent || !await one(env.DB, 'SELECT id FROM agents WHERE id=?', agent)) return reply({ error: 'Sign in first.' }, 401);
   if (request.method === 'POST' && (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio')) return reply({ error: 'Invalid request origin.' }, 403);
+  if (path === '/api/portfolio/payment-email' && request.method === 'POST') {
+    let input;
+    try { input = await body(request); } catch { return reply({ error: 'Invalid request.' }, 400); }
+    const client = await clientDetail(env, agent, text(input.clientId, 36));
+    const policy = client?.policies.find(p => p.id === input.policyId);
+    if (!client || !policy) return reply({ error: 'Client policy not found.' }, 404);
+    const profile = await agentProfile(env, await appSession(request, env));
+    return sendPaymentEmail(env, client, policy, profile, input.requestId);
+  }
   if (path === '/api/portfolio/clients/scan' && request.method === 'POST') {
     if (Number(request.headers.get('content-length') || 0) > 70000) return reply({ error: 'Scan text is too large.' }, 413);
     const raw = await request.text();
@@ -398,6 +437,9 @@ export async function portfolioRoute(request, env, agent) {
   }
   if (path === '/api/portfolio/activity' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(10000000, Math.floor(Number(url.searchParams.get('offset')) || 0)));
+    const pageSize = url.searchParams.get('limit') === '50' ? 50 : url.searchParams.get('limit') === '20' ? 20 : 5;
+    const reportType = ['Premium due list', 'Commission bill'].includes(url.searchParams.get('type'))
+      ? url.searchParams.get('type') : '';
     const requestedSort = url.searchParams.get('sort');
     const sort = new Set(['newest', 'oldest', 'name-asc', 'name-desc', 'premium-asc', 'premium-desc', 'due-asc', 'due-desc', 'plan-asc', 'plan-desc']).has(requestedSort)
       ? requestedSort : 'due-desc';
@@ -410,18 +452,19 @@ export async function portfolioRoute(request, env, agent) {
         LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
         WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0)
           AND r.report_type IN ('Commission bill','Premium due list') LIMIT 5)`, agent);
-      if (!pending || small?.n >= 5) return reply(await indexedPaymentPage(env, agent, sort, offset));
+      if (!pending || small?.n >= 5) return reply(await indexedPaymentPage(env, agent, sort, offset, reportType));
     }
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
         WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) AND r.report_type IN ('Commission bill','Premium due list')
-        ORDER BY e.received_at DESC,e.id DESC`, agent);
+          AND (?='' OR r.report_type=?)
+        ORDER BY e.received_at DESC,e.id DESC`, agent, reportType, reportType);
     const decoded = await Promise.all(rows.map(async e => {
       const data = JSON.parse(await open(env, e.data_cipher, 'entry:' + agent + ':' + e.id));
       if (!isClientActivity(data.fields || {}, e.report_type)) return null;
       const fields = activityFields(data.fields || {}, e.report_type);
-      if (query && ![fields.clientName, fields.policyNumber, fields.planTerm, fields.planName,
+      if (query && ![fields.clientName, fields.policyNumber, fields.planTerm, fields.planName, fields.frequency, fields.flag,
         fields.dueDate, fields.dueMonth, fields.reportDueDate, e.report_type].some(v =>
           String(v ?? '').toLowerCase().includes(query))) return null;
       return { entry: { ...data, id: e.id, messageId: e.message_id, receivedAt: e.received_at, type: e.report_type, fields } };
@@ -572,9 +615,9 @@ export async function portfolioRoute(request, env, agent) {
       entries.sort((a, b) => compareText(a.fields.planName || a.fields.planTerm, b.fields.planName || b.fields.planTerm, direction) || b.receivedAt - a.receivedAt);
     } else if (sort === 'oldest') entries.sort((a, b) => a.receivedAt - b.receivedAt || a.id.localeCompare(b.id));
     else entries.sort((a, b) => b.receivedAt - a.receivedAt || b.id.localeCompare(a.id));
-    const pageEntries = entries.slice(offset, offset + 20);
-    const nextOffset = offset + 20 < entries.length ? offset + 20 : null;
-    return reply({ entries: pageEntries, more: nextOffset !== null, nextOffset });
+    const pageEntries = entries.slice(offset, offset + pageSize);
+    const nextOffset = offset + pageSize < entries.length ? offset + pageSize : null;
+    return reply({ entries: pageEntries, total: entries.length, more: nextOffset !== null, nextOffset });
   }
   if (path === '/api/portfolio/summary' && request.method === 'GET') {
     const today = new Date().toISOString().slice(0, 10);
@@ -585,10 +628,21 @@ export async function portfolioRoute(request, env, agent) {
       (SELECT COUNT(*) FROM client_policies WHERE agent_id=?) AS policies,
       (SELECT COUNT(*) FROM client_policies WHERE agent_id=? AND ((due_date>=? AND due_date<=?) OR (due_date IS NULL AND due_month=?))) AS upcoming,
       (SELECT COUNT(*) FROM portfolio_drafts WHERE agent_id=? AND state='pending') AS drafts`, agent, agent, agent, today, end, month, agent);
-    const rows = await all(env.DB, `SELECT id,client_id,data_cipher,due_date,due_month FROM client_policies WHERE agent_id=?
-      AND ((due_date>=? AND due_date<=?) OR (due_date IS NULL AND due_month=?)) ORDER BY COALESCE(due_date,due_month) LIMIT 50`, agent, today, end, month);
-    const upcoming = await Promise.all(rows.map(async p => ({ id: p.id, clientId: p.client_id, ...JSON.parse(await open(env, p.data_cipher, 'policy:' + agent + ':' + p.id)) })));
-    return reply({ ...counts, dueWithin30Days: upcoming });
+    if (url.searchParams.get('countsOnly') === '1') return reply(counts);
+    const offset = Math.max(0, Math.min(1000000, Math.floor(Number(url.searchParams.get('upcomingOffset')) || 0)));
+    const rows = await all(env.DB, `SELECT p.id,p.client_id,p.data_cipher,c.profile_cipher
+      FROM client_policies p JOIN clients c ON c.agent_id=p.agent_id AND c.id=p.client_id
+      WHERE p.agent_id=? AND ((p.due_date>=? AND p.due_date<=?) OR (p.due_date IS NULL AND p.due_month=?))
+      ORDER BY COALESCE(p.due_date,p.due_month),p.id LIMIT 6 OFFSET ?`, agent, today, end, month, offset);
+    const upcoming = [];
+    for (const p of rows.slice(0, 5)) {
+      const policy = JSON.parse(await open(env, p.data_cipher, 'policy:' + agent + ':' + p.id));
+      const client = JSON.parse(await open(env, p.profile_cipher, 'client:' + agent + ':' + p.client_id));
+      upcoming.push({ ...policy, id: p.id, clientId: p.client_id, clientName: client.clientName || '',
+        phone: client.phone || '', email: client.email || '' });
+    }
+    return reply({ ...counts, dueWithin30Days: upcoming, upcomingOffset: offset,
+      upcomingNextOffset: rows.length > 5 ? offset + 5 : null });
   }
   if (path === '/api/portfolio/clients' && request.method === 'GET') {
     const words = tokens(url.searchParams.get('q') || '');
@@ -605,7 +659,7 @@ export async function portfolioRoute(request, env, agent) {
         GROUP BY ps.client_id HAVING COUNT(DISTINCT ps.token_hash)=?
         ORDER BY MAX(c.updated_at) ${order},ps.client_id ${order} LIMIT 21 OFFSET ?`, agent, ...hashes, hashes.length, offset);
     } else rows = await all(env.DB, `SELECT id FROM clients WHERE agent_id=? ORDER BY updated_at ${order},id ${order} LIMIT 21 OFFSET ?`, agent, offset);
-    const clients = await Promise.all(rows.slice(0, 20).map(r => clientDetail(env, agent, r.id)));
+    const clients = await Promise.all(rows.slice(0, url.searchParams.get('suggest') === '1' ? 8 : 20).map(r => clientDetail(env, agent, r.id)));
     const totalRow = words.length
       ? await one(env.DB, `SELECT COUNT(*) AS n FROM (SELECT client_id FROM portfolio_search WHERE agent_id=?
           AND token_hash IN (${hashesForCount.map(() => '?').join(',')}) GROUP BY client_id HAVING COUNT(DISTINCT token_hash)=?)`,
@@ -619,6 +673,22 @@ export async function portfolioRoute(request, env, agent) {
     return reply(await clientActivity(env, agent, activityMatch[1], offset));
   }
   const clientMatch = path.match(/^\/api\/portfolio\/clients\/([a-f0-9-]{36})$/);
+  if (clientMatch && request.method === 'POST') {
+    let input;
+    try { input = await body(request); } catch { return reply({ error: 'Invalid contact details.' }, 400); }
+    const email = text(input.email, 254), phone = text(input.phone, 30);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply({ error: 'Enter a valid email address.' }, 400);
+    if (phone && !/^\+?[\d ()-]{7,20}$/.test(phone)) return reply({ error: 'Enter a valid phone number.' }, 400);
+    const row = await one(env.DB, 'SELECT profile_cipher FROM clients WHERE agent_id=? AND id=?', agent, clientMatch[1]);
+    if (!row) return reply({ error: 'Client not found.' }, 404);
+    const profile = JSON.parse(await open(env, row.profile_cipher, 'client:' + agent + ':' + clientMatch[1]));
+    profile.email = email;
+    profile.phone = phone;
+    await stmt(env.DB, 'UPDATE clients SET profile_cipher=?,updated_at=? WHERE agent_id=? AND id=?',
+      await seal(env, JSON.stringify(profile), 'client:' + agent + ':' + clientMatch[1]), Date.now(), agent, clientMatch[1]).run();
+    await invalidatePortfolioCache(env, agent);
+    return reply({ saved: true });
+  }
   if (clientMatch && request.method === 'GET') {
     const client = await clientDetail(env, agent, clientMatch[1]);
     return client ? reply(client) : reply({ error: 'Client not found.' }, 404);
