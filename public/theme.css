@@ -863,3 +863,15 @@ html:has(.overlay:not([hidden]) .policy-drawer) { overflow: hidden; }
   .premium-calc-plan-card strong { font-size: 14px; }
   .premium-calc-plan-card small { font-size: 12px; }
 }
+.payment-email-form { display: grid; gap: 14px; margin-top: 16px; }
+.payment-email-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 650; }
+.payment-email-form input, .payment-email-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+}
+.payment-email-form textarea { resize: vertical; line-height: 1.5; }

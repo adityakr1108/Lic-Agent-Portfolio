@@ -1,5 +1,6 @@
 import { recognizeImage } from './scanner.js';
 import { calculatorPage, bindCalculator, selectCalculatorScheme } from './premium-calculator.js';
+import { paymentEmailDraft, paymentEmailLink } from './client-email.js';
 
 const paths = {
   calculator: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h1m3 0h1m3 0h.1M8 15h1m3 0h1m3 0h.1M8 18h1m3 0h1m3 0h.1"/>',
@@ -70,6 +71,7 @@ let portfolio = { summary: null, clients: [], drafts: [], settings: null, histor
 let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let portfolioLoadingPage = null;
+let paymentEmailContext = null;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -641,6 +643,39 @@ async function findLinkClients(input) {
       || '<small>No matching clients.</small>';
   } catch (error) { toast(error.message); }
 }
+async function openPaymentEmail(clientId, policyId) {
+  try {
+    const client = await api('/api/portfolio/clients/' + encodeURIComponent(clientId));
+    const policy = (client.policies || []).find(p => p.id === policyId);
+    if (!policy) { toast('Policy not found.'); return; }
+    paymentEmailContext = { client, policy };
+    showPaymentEmailDetails();
+  } catch (error) { toast(error.message); }
+}
+function showPaymentEmailDetails() {
+  const { client, policy } = paymentEmailContext;
+  document.querySelector('.drawer-head > span').textContent = 'CLIENT EMAIL';
+  document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">Premium payment reminder</h2>'
+    + '<p class="detail-copy">Confirm the payment details before preparing an email for ' + esc(client.clientName) + '.</p>'
+    + '<form id="payment-email-details" class="payment-email-form"><label>Client email<input type="email" name="recipient" required value="' + esc(client.email || '') + '"></label>'
+    + '<label>Payment date<input type="date" name="date" required value="' + esc(inputDate(policy.dueDate || '')) + '"></label>'
+    + (!policy.dueDate && policy.dueMonth ? '<p class="detail-copy">The report only records a due month (' + esc(policy.dueMonth) + '). Enter the confirmed payment date.</p>' : '')
+    + '<label>Premium amount (INR)<input type="number" name="premium" min="0" step="0.01" required value="' + esc(String(policy.premiumAmount ?? '').replaceAll(',', '')) + '"></label>'
+    + '<button class="primary" type="submit">Review email</button></form>';
+  overlay.hidden = false;
+  document.querySelector('#payment-email-details input').focus();
+}
+function showPaymentEmailReview(values) {
+  const { client, policy } = paymentEmailContext;
+  const draft = paymentEmailDraft(client, policy, values.date, values.premium);
+  document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">Review payment email</h2>'
+    + '<p class="detail-copy">Commission information is excluded. Edit the message before opening your email app.</p>'
+    + '<form id="payment-email-review" class="payment-email-form"><label>To<input type="email" name="recipient" required value="' + esc(values.recipient) + '"></label>'
+    + '<label>Subject<input name="subject" required maxlength="160" value="' + esc(draft.subject) + '"></label>'
+    + '<label>Message<textarea name="body" rows="15" required maxlength="3000">' + esc(draft.body) + '</textarea></label>'
+    + '<button class="primary" type="submit">Open email app</button></form>';
+  document.querySelector('#payment-email-review textarea').focus();
+}
 async function openClient(id, offset = 0) {
   try {
     const [c, history] = await Promise.all([api('/api/portfolio/clients/' + encodeURIComponent(id)),
@@ -668,6 +703,8 @@ async function openClient(id, offset = 0) {
         return '<h3>Policy ' + esc(p.policyNumber) + '</h3><dl class="detail-list">'
           + portfolioFields.filter(([k]) => !['clientName', 'clientId', 'policyNumber'].includes(k) && details[k])
             .map(([k, label]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(details[k]) + '</dd></div>').join('') + '</dl>'
+          + '<button class="secondary" data-compose-client="' + esc(c.id) + '" data-compose-policy="' + esc(p.id) + '">'
+          + icon('mail') + ' Email payment reminder</button> '
           + (scheme ? '<button class="secondary" data-calc-scheme="' + esc(scheme.id) + '">' + icon('calculator') + 'Calculate premium</button>' : '');
       }).join('')
       + '<h3>Policy activity history</h3>' + (history.indexing ? '<p class="detail-copy">Older activity is being indexed automatically.</p>' : '')
@@ -1355,6 +1392,8 @@ document.addEventListener('click', async e => {
   }
   const clientPage = e.target.closest('[data-client-page]');
   if (clientPage) { await openClient(clientPage.dataset.clientPage, Number(clientPage.dataset.offset)); return; }
+  const compose = e.target.closest('[data-compose-client]');
+  if (compose) { await openPaymentEmail(compose.dataset.composeClient, compose.dataset.composePolicy); return; }
   const client = e.target.closest('[data-client]');
   if (client) { await openClient(client.dataset.client); return; }
   const link = e.target.closest('[data-link-client]');
@@ -1487,6 +1526,17 @@ document.addEventListener('change', e => {
   if (e.target.id === 'scheme-status') { schemeStatus = e.target.value; schemePage = 1; document.querySelector('#scheme-results').innerHTML = schemeResults(); }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'payment-email-details') {
+    e.preventDefault();
+    showPaymentEmailReview(Object.fromEntries(new FormData(e.target)));
+    return;
+  }
+  if (e.target.id === 'payment-email-review') {
+    e.preventDefault();
+    const { recipient, subject, body } = Object.fromEntries(new FormData(e.target));
+    window.location.href = paymentEmailLink(recipient, subject, body);
+    return;
+  }
   if (e.target.id === 'advisor-form') {
     e.preventDefault();
     if (advisorBusy) return;
