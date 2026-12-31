@@ -18,6 +18,13 @@ export async function appSession(request, env) {
   if (!sid) return null;
   return (await one(env.DB, 'SELECT email FROM app_sessions WHERE session_hash=? AND expires_at>?', await hash(sid), Date.now()))?.email || null;
 }
+export async function agentProfile(env, email) {
+  if (!email) return null;
+  const row = await one(env.DB, 'SELECT profile_cipher FROM registrations WHERE email=?', email);
+  if (!row) return null;
+  const profile = JSON.parse(await open(env, row.profile_cipher, 'registration:' + email));
+  return { name: profile.name || '', mobile: profile.mobile || '', agentCode: profile.agentCode || profile.clientId || '' };
+}
 async function limit(env, value, max, period) {
   const key = await indexHash(await indexKey(env), 'auth-limit', value), now = Date.now();
   const row = await one(env.DB, `INSERT INTO auth_limits(key,window_at,count) VALUES (?,?,1)
@@ -38,6 +45,10 @@ export async function authRoute(request, env) {
     const email = await appSession(request, env);
     return reply({ email, configured: ready(env), signupAvailable: Boolean(ready(env) && env.RESEND_API_KEY) });
   }
+  if (path === '/api/auth/profile' && request.method === 'GET') {
+    const email = await appSession(request, env);
+    return email ? reply({ profile: await agentProfile(env, email) }) : reply({ error: 'Sign in first.' }, 401);
+  }
   if (path.startsWith('/api/auth/') && request.method === 'POST') {
     if (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio') return reply({ error: 'Invalid origin.' }, 403);
     if (path === '/api/auth/logout') {
@@ -48,6 +59,18 @@ export async function authRoute(request, env) {
     if (!ready(env)) return reply({ error: 'Account services are not configured.' }, 503);
     let input;
     try { input = await jsonBody(request); } catch { return reply({ error: 'Invalid request.' }, 400); }
+    if (path === '/api/auth/profile') {
+      const email = await appSession(request, env);
+      if (!email) return reply({ error: 'Sign in first.' }, 401);
+      const name = String(input.name || '').trim(), agentCode = String(input.agentCode || '').trim();
+      const mobile = String(input.mobile || '').replace(/[\s()-]/g, '');
+      if (!name || name.length > 100 || !agentCode || agentCode.length > 80 || !/^\+?\d{10,15}$/.test(mobile)) {
+        return reply({ error: 'Enter a name, agent code and valid mobile number.' }, 400);
+      }
+      const cipher = await seal(env, JSON.stringify({ name, mobile, clientId: agentCode }), 'registration:' + email);
+      await run(db, 'UPDATE registrations SET profile_cipher=? WHERE email=?', cipher, email);
+      return reply({ profile: { name, mobile, agentCode } });
+    }
     const email = String(input.email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return reply({ error: 'Enter a valid email.' }, 400);
     if (path === '/api/auth/signup') {

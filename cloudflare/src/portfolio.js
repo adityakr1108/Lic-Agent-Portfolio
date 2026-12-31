@@ -2,6 +2,7 @@ import { seal, open, indexKey, indexHash } from './vault.js';
 import { activityFields, isClientActivity, clientActivityFields } from './report-tables.js';
 import { scanCandidates } from './scan-parser.js';
 import { sendPaymentEmail } from './payment-email.js';
+import { appSession, agentProfile } from './auth.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -396,7 +397,13 @@ export async function portfolioRoute(request, env, agent) {
   if (!agent || !await one(env.DB, 'SELECT id FROM agents WHERE id=?', agent)) return reply({ error: 'Sign in first.' }, 401);
   if (request.method === 'POST' && (request.headers.get('Origin') !== url.origin || request.headers.get('X-Requested-With') !== 'LICPortfolio')) return reply({ error: 'Invalid request origin.' }, 403);
   if (path === '/api/portfolio/payment-email' && request.method === 'POST') {
-    return sendPaymentEmail(request, env);
+    let input;
+    try { input = await body(request); } catch { return reply({ error: 'Invalid request.' }, 400); }
+    const client = await clientDetail(env, agent, text(input.clientId, 36));
+    const policy = client?.policies.find(p => p.id === input.policyId);
+    if (!client || !policy) return reply({ error: 'Client policy not found.' }, 404);
+    const profile = await agentProfile(env, await appSession(request, env));
+    return sendPaymentEmail(env, client, policy, profile, input.requestId);
   }
   if (path === '/api/portfolio/clients/scan' && request.method === 'POST') {
     if (Number(request.headers.get('content-length') || 0) > 70000) return reply({ error: 'Scan text is too large.' }, 413);

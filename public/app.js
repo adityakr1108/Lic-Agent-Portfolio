@@ -1,6 +1,5 @@
 import { recognizeImage } from './scanner.js';
 import { calculatorPage, bindCalculator, selectCalculatorScheme } from './premium-calculator.js';
-import { paymentEmailDraft } from './client-email.js';
 import { clientLookupOptions, clientLookupValues } from './client-lookup.js';
 
 const paths = {
@@ -72,8 +71,6 @@ let portfolio = { summary: null, clients: [], drafts: [], settings: null, histor
 let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let portfolioLoadingPage = null;
-let paymentEmailContext = null;
-let paymentEmailRequestId = '', paymentEmailAttempted = false;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -517,6 +514,14 @@ function gmailPage() {
           <div><p>Workspace account</p><h2>${esc(profileName)}</h2></div></div>
         <div class="profile-hero-actions"><button class="secondary" data-action="guide-open">${icon('book')}Quick start guide</button>
           <button class="secondary" data-action="logout">Sign out</button></div></section>
+        <section class="panel profile-settings-card"><div class="panel-head"><div><h2>Agent profile</h2>
+          <p>These details appear on client payment notifications.</p></div></div>
+          <form id="agent-profile-form" class="payment-email-form profile-agent-form">
+            <label>Agent name<input name="name" required maxlength="100" value="${esc(state.agentProfile?.name || '')}"></label>
+            <label>Mobile number<input name="mobile" type="tel" required maxlength="20" value="${esc(state.agentProfile?.mobile || '')}"></label>
+            <label>Agent code<input name="agentCode" required maxlength="80" value="${esc(state.agentProfile?.agentCode || '')}"></label>
+            <button type="submit" class="primary">Save agent profile</button>
+          </form></section>
         <div class="profile-settings-grid">${gmailSettingsCard()}${state.connected ? privacySettings() : ''}</div>
         ${state.connected ? syncHistory() + `<details id="profile-disconnect" class="panel profile-disconnect">
           <summary>Disconnect Gmail</summary><div><p>This removes the Gmail connection and permanently deletes imported data for this account.</p>
@@ -655,40 +660,22 @@ async function findLinkClients(input) {
     if (id === linkSearchId && results.isConnected) results.textContent = 'Could not search. Please try again.';
   }
 }
-async function openPaymentEmail(clientId, policyId) {
+async function sendClientPaymentEmail(button) {
+  if (button.disabled) return;
+  button.dataset.requestId ||= crypto.randomUUID();
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = 'Sending notification…';
   try {
-    const client = await api('/api/portfolio/clients/' + encodeURIComponent(clientId));
-    const policy = (client.policies || []).find(p => p.id === policyId);
-    if (!policy) { toast('Policy not found.'); return; }
-    paymentEmailContext = { client, policy };
-    showPaymentEmailDetails();
-  } catch (error) { toast(error.message); }
-}
-function showPaymentEmailDetails() {
-  const { client, policy } = paymentEmailContext;
-  document.querySelector('.drawer-head > span').textContent = 'CLIENT EMAIL';
-  document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">Premium payment reminder</h2>'
-    + '<p class="detail-copy">Confirm the payment details before preparing an email for ' + esc(client.clientName) + '.</p>'
-    + '<form id="payment-email-details" class="payment-email-form"><label>Client email<input type="email" name="recipient" required value="' + esc(client.email || '') + '"></label>'
-    + '<label>Payment date<input type="date" name="date" required value="' + esc(inputDate(policy.dueDate || '')) + '"></label>'
-    + (!policy.dueDate && policy.dueMonth ? '<p class="detail-copy">The report only records a due month (' + esc(policy.dueMonth) + '). Enter the confirmed payment date.</p>' : '')
-    + '<label>Premium amount (INR)<input type="number" name="premium" min="0" step="0.01" required value="' + esc(String(policy.premiumAmount ?? '').replaceAll(',', '')) + '"></label>'
-    + '<button class="primary" type="submit">Review email</button></form>';
-  overlay.hidden = false;
-  document.querySelector('#payment-email-details input').focus();
-}
-function showPaymentEmailReview(values) {
-  const { client, policy } = paymentEmailContext;
-  const draft = paymentEmailDraft(client, policy, values.date, values.premium);
-  paymentEmailRequestId = crypto.randomUUID();
-  paymentEmailAttempted = false;
-  document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">Review payment email</h2>'
-    + '<p class="detail-copy">From no-reply@mail.adityakr1108.tech. Commission information is excluded. Review the message before sending.</p>'
-    + '<form id="payment-email-review" class="payment-email-form"><label>To<input type="email" name="recipient" required value="' + esc(values.recipient) + '"></label>'
-    + '<label>Subject<input name="subject" required maxlength="160" value="' + esc(draft.subject) + '"></label>'
-    + '<label>Message<textarea name="body" rows="15" required maxlength="3000">' + esc(draft.body) + '</textarea></label>'
-    + '<button class="primary" type="submit">Send email</button><p class="detail-copy" role="status" data-email-status></p></form>';
-  document.querySelector('#payment-email-review textarea').focus();
+    await api('/api/portfolio/payment-email', { clientId: button.dataset.composeClient,
+      policyId: button.dataset.composePolicy, requestId: button.dataset.requestId });
+    button.textContent = 'Notification sent';
+    toast('Payment notification accepted by Resend.');
+  } catch (error) {
+    button.textContent = label;
+    button.disabled = false;
+    toast(error.message || 'Could not confirm sending. Retry the notification.');
+  }
 }
 async function openClient(id, offset = 0) {
   try {
@@ -717,8 +704,11 @@ async function openClient(id, offset = 0) {
         return '<h3>Policy ' + esc(p.policyNumber) + '</h3><dl class="detail-list">'
           + portfolioFields.filter(([k]) => !['clientName', 'clientId', 'policyNumber'].includes(k) && details[k])
             .map(([k, label]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(details[k]) + '</dd></div>').join('') + '</dl>'
-          + '<button class="secondary" data-compose-client="' + esc(c.id) + '" data-compose-policy="' + esc(p.id) + '">'
-          + icon('mail') + ' Email payment reminder</button> '
+          + '<button class="secondary" data-compose-client="' + esc(c.id) + '" data-compose-policy="' + esc(p.id) + '" '
+          + (!c.email || !(p.dueDate || p.dueMonth) ? 'disabled' : '') + '>'
+          + icon('mail') + ' Send upcoming payment notification</button> '
+          + (!c.email ? '<p class="detail-copy">Add the client’s email to send a notification.</p>' : '')
+          + (!(p.dueDate || p.dueMonth) ? '<p class="detail-copy">Record a due date or month to send a notification.</p>' : '')
           + (scheme ? '<button class="secondary" data-calc-scheme="' + esc(scheme.id) + '">' + icon('calculator') + 'Calculate premium</button>' : '');
       }).join('')
       + '<h3>Policy activity history</h3>' + (history.indexing ? '<p class="detail-copy">Older activity is being indexed automatically.</p>' : '')
@@ -1407,7 +1397,7 @@ document.addEventListener('click', async e => {
   const clientPage = e.target.closest('[data-client-page]');
   if (clientPage) { await openClient(clientPage.dataset.clientPage, Number(clientPage.dataset.offset)); return; }
   const compose = e.target.closest('[data-compose-client]');
-  if (compose) { await openPaymentEmail(compose.dataset.composeClient, compose.dataset.composePolicy); return; }
+  if (compose) { await sendClientPaymentEmail(compose); return; }
   const client = e.target.closest('[data-client]');
   if (client) { await openClient(client.dataset.client); return; }
   const link = e.target.closest('[data-link-client]');
@@ -1553,25 +1543,18 @@ document.addEventListener('change', e => {
   if (e.target.id === 'scheme-status') { schemeStatus = e.target.value; schemePage = 1; document.querySelector('#scheme-results').innerHTML = schemeResults(); }
 });
 document.addEventListener('submit', async e => {
-  if (e.target.id === 'payment-email-details') {
+  if (e.target.id === 'agent-profile-form') {
     e.preventDefault();
-    showPaymentEmailReview(Object.fromEntries(new FormData(e.target)));
-    return;
-  }
-  if (e.target.id === 'payment-email-review') {
-    e.preventDefault();
-    const form = e.target, button = form.querySelector('[type="submit"]'), status = form.querySelector('[data-email-status]');
+    const form = e.target, button = form.querySelector('[type="submit"]');
     if (button.disabled) return;
-    const values = Object.fromEntries(new FormData(form));
     button.disabled = true;
-    paymentEmailAttempted = true;
-    status.textContent = 'Sending…';
     try {
-      await api('/api/portfolio/payment-email', { ...values, requestId: paymentEmailRequestId });
-      closePayment();
-      toast('Email accepted by Resend.');
+      const result = await api('/api/auth/profile', Object.fromEntries(new FormData(form)));
+      state.agentProfile = result.profile;
+      render();
+      toast('Agent profile saved.');
     } catch (error) {
-      status.textContent = error.message || 'Could not confirm sending. Retry the same message.';
+      toast(error.message);
       button.disabled = false;
     }
     return;
@@ -1636,10 +1619,6 @@ document.addEventListener('submit', async e => {
   }
 });
 document.addEventListener('input', e => {
-  if (e.target.closest('#payment-email-review') && paymentEmailAttempted) {
-    paymentEmailRequestId = crypto.randomUUID();
-    paymentEmailAttempted = false;
-  }
   if (e.target.id === 'advisor-age') advisorInput.age = e.target.value;
   if (e.target.id === 'advisor-sum') advisorInput.sumAssured = e.target.value;
   if (e.target.id === 'advisor-term') advisorInput.term = e.target.value;

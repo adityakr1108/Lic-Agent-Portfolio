@@ -42,6 +42,25 @@ class D1 {
   async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
 }
 
+test('agent profile loads legacy signup details and saves updated contact information', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test', GOOGLE_SIGNIN_REDIRECT_URI: 'https://app.example/callback' };
+  const email = 'agent@example.com', sid = 'profile-session';
+  try {
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,0)').run(email,
+      await seal(env, JSON.stringify({ name: 'Agent Name', clientId: 'A123', mobile: '9876543210' }), 'registration:' + email));
+    db.db.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(sid).digest('base64url'), email, Date.now() + 60000);
+    const headers = { Cookie: '__Host-app_session=' + sid, Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' };
+    const url = 'https://app.example/api/auth/profile';
+    const loaded = await (await authRoute(new Request(url, { headers }), env)).json();
+    assert.equal(loaded.profile.agentCode, 'A123');
+    const saved = await authRoute(new Request(url, { method: 'POST', headers,
+      body: JSON.stringify({ name: 'Updated Agent', agentCode: 'B456', mobile: '9876543210' }) }), env);
+    assert.equal(saved.status, 200);
+    assert.equal((await (await authRoute(new Request(url, { headers }), env)).json()).profile.name, 'Updated Agent');
+  } finally { db.db.close(); }
+});
+
 test('payment activity includes premium due list fields alongside commission bills', async () => {
   const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
   const agent = 'one@example.com';
@@ -507,7 +526,8 @@ test('OAuth, encrypted import, PDF extraction and per-account isolation', async 
   });
   async function login(id) {
     const email = id + '@example.com', sid = 'session-' + id;
-    db.db.prepare('INSERT INTO registrations VALUES (?,?,0)').run(email, 'test');
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,0)').run(email,
+      await seal(env, JSON.stringify({ name: id, clientId: id, mobile: '9876543210' }), 'registration:' + email));
     db.db.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(sid).digest('base64url'), email, Date.now() + 86400000);
     const appCookie = '__Host-app_session=' + sid;
     const start = await gmailRoute(request('/auth/google', appCookie), env);
