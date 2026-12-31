@@ -4,6 +4,7 @@ import { seal, open } from './vault.js';
 import { queuePortfolioImport, advancePortfolioImports } from './portfolio.js';
 import { pdfLines, tableRows, layoutSummary } from './report-tables.js';
 import { appSession, agentProfile } from './auth.js';
+import { queueDispatchReady, sendQueueMessages } from './queue-dispatch.js';
 
 export const LIC_SENDER = 'automailer.sdc@licindia.com';
 
@@ -546,7 +547,7 @@ async function processGmailJob(env, email, job, access, now) {
 
 // Queue messages contain opaque identifiers only. D1 remains the source of truth.
 export async function dispatchGmailJobs(env, target = null, now = Date.now()) {
-  if (!env.GMAIL_QUEUE) return;
+  if (!env.GMAIL_QUEUE || !await queueDispatchReady(env, now)) return;
   await statement(env.DB, `UPDATE gmail_jobs SET dispatch_id=lower(hex(randomblob(16)))
     WHERE dispatch_id IS NULL AND (? IS NULL OR email=?)`, target, target).run();
   const jobs = await many(env.DB, `SELECT dispatch_id FROM gmail_jobs WHERE next_at<=? AND lease_until<=?
@@ -556,7 +557,10 @@ export async function dispatchGmailJobs(env, target = null, now = Date.now()) {
   const ids = jobs.map(j => j.dispatch_id);
   await statement(env.DB, `UPDATE gmail_jobs SET dispatched_at=? WHERE dispatch_id IN (SELECT value FROM json_each(?))`,
     now, JSON.stringify(ids)).run();
-  try { await env.GMAIL_QUEUE.sendBatch(ids.map(id => ({ body: { kind: 'gmail', id } }))); }
+  try {
+    if (!await sendQueueMessages(env, ids.map(id => ({ body: { kind: 'gmail', id } })), now))
+      await statement(env.DB, 'UPDATE gmail_jobs SET dispatched_at=0 WHERE dispatch_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).run();
+  }
   catch (e) {
     await statement(env.DB, 'UPDATE gmail_jobs SET dispatched_at=0 WHERE dispatch_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).run();
     throw e;

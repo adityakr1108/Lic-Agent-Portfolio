@@ -4,6 +4,7 @@ import { scanCandidates } from './scan-parser.js';
 import { indexedPaymentPage, paymentIndexPending } from './payment-index.js';
 import { sendPaymentEmail } from './payment-email.js';
 import { appSession, agentProfile } from './auth.js';
+import { queueDispatchReady, sendQueueMessages } from './queue-dispatch.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -157,11 +158,14 @@ async function entryPolicyHash(key, agent, data) {
 
 // Older encrypted entries need their policy index built without exposing policy numbers.
 export async function dispatchPortfolioLinks(env) {
-  if (!env.GMAIL_QUEUE || !await one(env.DB, 'SELECT 1 AS n FROM portfolio_entries WHERE link_checked=0 LIMIT 1')) return;
+  if (!env.GMAIL_QUEUE || !await queueDispatchReady(env) || !await one(env.DB, 'SELECT 1 AS n FROM portfolio_entries WHERE link_checked=0 LIMIT 1')) return;
   const now = Date.now();
   const claim = await one(env.DB, 'UPDATE portfolio_link_state SET heartbeat=? WHERE id=1 AND heartbeat<? RETURNING id', now, now - 300000);
   if (!claim) return;
-  try { await env.GMAIL_QUEUE.send({ kind: 'portfolio-links' }); }
+  try {
+    if (!await sendQueueMessages(env, [{ body: { kind: 'portfolio-links' } }]))
+      await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=0 WHERE id=1 AND heartbeat=?', now).run();
+  }
   catch (error) {
     await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=0 WHERE id=1 AND heartbeat=?', now).run();
     throw error;
@@ -184,7 +188,8 @@ export async function consumePortfolioLinks(env) {
   if (updates.length) await Promise.all([...new Set(rows.map(row => row.agent_id))].map(agent => invalidatePortfolioCache(env, agent)));
   if (await one(env.DB, 'SELECT 1 AS n FROM portfolio_entries WHERE link_checked=0 LIMIT 1')) {
     await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=? WHERE id=1', Date.now()).run();
-    await env.GMAIL_QUEUE.send({ kind: 'portfolio-links' });
+    if (!await sendQueueMessages(env, [{ body: { kind: 'portfolio-links' } }]))
+      await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=0 WHERE id=1').run();
   } else await stmt(env.DB, 'UPDATE portfolio_link_state SET heartbeat=0 WHERE id=1').run();
 }
 
@@ -373,14 +378,17 @@ export async function advancePortfolioImports(env, agent = null, limit = 5, mess
 }
 
 export async function dispatchPortfolioImports(env) {
-  if (!env.GMAIL_QUEUE) return;
+  if (!env.GMAIL_QUEUE || !await queueDispatchReady(env)) return;
   const now = Date.now();
   const jobs = await all(env.DB, `SELECT dispatch_id FROM portfolio_imports WHERE state='pending'
     AND dispatch_id IS NOT NULL AND lease_until<=? AND dispatched_at<? LIMIT 100`, now, now - 600000);
   if (!jobs.length) return;
   const ids = jobs.map(j => j.dispatch_id);
   await stmt(env.DB, 'UPDATE portfolio_imports SET dispatched_at=? WHERE dispatch_id IN (SELECT value FROM json_each(?))', now, JSON.stringify(ids)).run();
-  try { await env.GMAIL_QUEUE.sendBatch(ids.map(id => ({ body: { kind: 'portfolio', id } }))); }
+  try {
+    if (!await sendQueueMessages(env, ids.map(id => ({ body: { kind: 'portfolio', id } })), now))
+      await stmt(env.DB, 'UPDATE portfolio_imports SET dispatched_at=0 WHERE dispatch_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).run();
+  }
   catch (error) {
     await stmt(env.DB, 'UPDATE portfolio_imports SET dispatched_at=0 WHERE dispatch_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).run();
     throw error;
@@ -394,7 +402,8 @@ export async function consumePortfolioImport(env, id) {
   await advancePortfolioImports(env, job.agent_id, 5, job.message_id);
   const pending = await one(env.DB, "SELECT state,lease_until FROM portfolio_imports WHERE dispatch_id=?", id);
   if (pending?.state === 'pending' && pending.lease_until === 0) {
-    await env.GMAIL_QUEUE.send({ kind: 'portfolio', id });
+    if (!await sendQueueMessages(env, [{ body: { kind: 'portfolio', id } }]))
+      await stmt(env.DB, 'UPDATE portfolio_imports SET dispatched_at=0 WHERE dispatch_id=?', id).run();
   }
 }
 async function body(request) {

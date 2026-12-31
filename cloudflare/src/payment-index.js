@@ -1,5 +1,6 @@
 import { indexKey, indexHash, open } from './vault.js';
 import { activityFields, isClientActivity } from './report-tables.js';
+import { queueDispatchReady, sendQueueMessages } from './queue-dispatch.js';
 
 const stmt = (db, sql, ...args) => db.prepare(sql).bind(...args);
 const one = (db, sql, ...args) => stmt(db, sql, ...args).first();
@@ -130,19 +131,23 @@ export async function indexedPaymentPage(env, agent, sort, offset, reportType = 
 
 // Existing entries are indexed incrementally through the queue after deployment.
 export async function dispatchPaymentIndexes(env) {
-  if (!env.GMAIL_QUEUE) return;
+  if (!env.GMAIL_QUEUE || !await queueDispatchReady(env)) return;
   await stmt(env.DB, `INSERT OR IGNORE INTO payment_activity_index(agent_id,entry_id)
     SELECT e.agent_id,e.id ${activeJoin}
     LEFT JOIN payment_activity_index x ON x.agent_id=e.agent_id AND x.entry_id=e.id
     WHERE ${activeWhere} AND x.entry_id IS NULL LIMIT 100`).run();
   const now = Date.now();
   const jobs = await all(env.DB, `SELECT dispatch_id FROM payment_activity_index
-    WHERE group_key IS NULL AND dispatched_at<? LIMIT 100`, now - 600000);
+    WHERE group_key IS NULL AND dispatched_at<? LIMIT 20`, now - 600000);
   if (!jobs.length) return;
   const ids = JSON.stringify(jobs.map(j => j.dispatch_id));
   await stmt(env.DB, `UPDATE payment_activity_index SET dispatched_at=?
     WHERE dispatch_id IN (SELECT value FROM json_each(?))`, now, ids).run();
-  try { await env.GMAIL_QUEUE.sendBatch(jobs.map(j => ({ body: { kind: 'payment-index', id: j.dispatch_id } }))); }
+  try {
+    if (!await sendQueueMessages(env, jobs.map(j => ({ body: { kind: 'payment-index', id: j.dispatch_id } })), now))
+      await stmt(env.DB, `UPDATE payment_activity_index SET dispatched_at=0
+        WHERE dispatch_id IN (SELECT value FROM json_each(?))`, ids).run();
+  }
   catch (error) {
     await stmt(env.DB, `UPDATE payment_activity_index SET dispatched_at=0
       WHERE dispatch_id IN (SELECT value FROM json_each(?))`, ids).run();
