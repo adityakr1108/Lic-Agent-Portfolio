@@ -63,6 +63,7 @@ const advisorGoals = { 'child-education': 'Child education', savings: 'Savings',
 const advisorPriorities = { 'guaranteed-benefit': 'Guaranteed benefits', 'periodic-payout': 'Periodic payouts', 'lifelong-cover': 'Lifelong cover', 'child-benefit': 'Child-focused benefits', 'retirement-income': 'Retirement income', 'low-premium-cover': 'Lower-cost life cover', 'unit-linked-growth': 'Investment-linked growth' };
 let catalogTimer;
 let cloudGmail = null;
+let unrecognizedReports = null;
 let cloudLoadId = 0;
 let globalSearchTimer;
 let globalSearchId = 0;
@@ -574,16 +575,31 @@ function gmailSettingsCard() {
     ${state.connected ? `<dl class="profile-sync-facts">
       <div><dt>Connected inbox</dt><dd>${esc(state.account || cloudGmail?.account || '—')}</dd></div>
       <div><dt>Last sync</dt><dd>${cloudGmail?.lastSync ? esc(workspaceDateTime(cloudGmail.lastSync)) : cloudGmail ? 'Waiting for first sync' : 'Checking…'}</dd></div>
-      <div><dt>Queued emails</dt><dd>${esc(cloudGmail?.pending ?? '—')}</dd></div></dl>
+      <div><dt>Queued emails</dt><dd>${esc(cloudGmail?.pending ?? '—')}</dd></div>
+      <div><dt>Reports saved</dt><dd>${esc(cloudGmail?.imported ?? '—')}</dd></div></dl>
       ${cloudGmail?.scanning ? '<p class="profile-sync-note">Scanning older emails.</p>' : ''}
       ${cloudGmail?.portfolioPending ? `<p class="profile-sync-note">${esc(cloudGmail.portfolioPending)} emails are being processed into the portfolio.</p>` : ''}
-      ${cloudGmail?.unrecognized ? `<p class="catalog-warning">${esc(cloudGmail.unrecognized)} emails had no recognized policy rows.</p>` : ''}
+      ${cloudGmail?.unrecognized ? `<div class="catalog-warning"><p>${esc(cloudGmail.unrecognized)} saved reports had no detectable policy rows. Their emails remain in Gmail.</p>
+        <button class="secondary" data-action="unrecognized-toggle">${unrecognizedReports ? 'Hide report list' : 'View affected reports'}</button></div>` : ''}
+      ${unrecognizedReports ? unrecognizedReportList() : ''}
       ${cloudGmail?.error ? `<p class="catalog-warning">${esc(cloudGmail.error)}</p>` : ''}
       <div class="settings-card-actions"><button class="primary" data-action="cloud-sync" ${syncing ? 'disabled' : ''}>${icon('refresh')}${syncing ? 'Syncing Gmail…' : 'Sync Gmail'}</button>
         <span>Automatic sync every 3 days</span></div>`
     : `<p>Connect an approved inbox to import reports from <strong>automailer.sdc@licindia.com</strong>.</p>
       ${state.configured ? '<button class="primary" data-action="authorize">Connect Gmail</button>' : '<p>Ask your workspace administrator to finish the Gmail setup.</p>'}`}
     <a class="settings-privacy-link" href="/privacy.html" target="_blank" rel="noopener">Read the privacy notice</a></section>`;
+}
+function unrecognizedReportList() {
+  const list = unrecognizedReports;
+  if (list.loading) return '<p class="profile-sync-note">Loading affected reports…</p>';
+  if (list.error) return '<p class="catalog-warning">Could not load affected reports. Close and reopen the list to retry.</p>';
+  return '<div class="history-item"><p>These reports were saved, but the importer found no policy rows in the extracted content. Check the original attachment for its format.</p>'
+    + (list.reports.length ? '<ul class="profile-sync-history">' + list.reports.map(r => '<li><div><strong>' + esc(r.subject || 'Untitled report')
+      + '</strong><small>' + esc(workspaceDateTime(r.received_at)) + ' · ' + esc(r.report_type || 'LIC report') + '</small></div>'
+      + '<a href="https://mail.google.com/mail/?authuser=' + encodeURIComponent(state.account) + '#all/' + encodeURIComponent(r.message_id)
+      + '" target="_blank" rel="noopener noreferrer">Open Gmail</a></li>').join('') + '</ul>' : '<p>No reports found on this page.</p>')
+    + '<div class="toolbar">' + (list.offset ? '<button class="secondary" data-action="unrecognized-prev">Previous</button>' : '')
+    + (list.more ? '<button class="secondary" data-action="unrecognized-next">Next</button>' : '') + '</div></div>';
 }
 const portfolioFields = [
   ['clientName', 'Client name'], ['clientId', 'Client ID'], ['policyNumber', 'Policy number'],
@@ -635,12 +651,12 @@ function syncHistory() {
   const runs = h?.runs || [];
   return `<section class="panel profile-settings-card" aria-labelledby="sync-history-title">
     <header class="settings-card-head"><span class="settings-mark">${icon('clock')}</span>
-      <div><h2 id="sync-history-title">Sync history</h2><p>Review recent Gmail import runs.</p></div></header>
+      <div><h2 id="sync-history-title">Sync history</h2><p>Gmail checks and scans. Report processing continues separately.</p></div></header>
     ${h?.errors?.length ? `<p class="catalog-warning">${h.errors.length} emails have processing errors and will be retried.</p>` : ''}
     ${runs.length ? `<ul class="profile-sync-history">${runs.slice(0, 10).map(run => `<li><div>
       <strong>${esc(workspaceDateTime(run.started_at))}</strong>${run.error_code ? `<small>${esc(run.error_code)}</small>` : ''}</div>
-      <span>${esc(run.imported ?? 0)} imported</span>
-      <span class="status ${run.outcome === 'success' ? 'good' : 'wait'}">${esc(run.outcome || 'Unknown')}</span></li>`).join('')}</ul>`
+      ${run.imported ? `<span>${esc(run.imported)} imported during scan</span>` : ''}
+      <span class="status ${run.outcome === 'success' ? 'good' : 'wait'}">${esc(run.outcome === 'success' ? 'Check completed' : run.outcome || 'Unknown')}</span></li>`).join('')}</ul>`
     : `<p>${h ? 'No sync runs yet.' : portfolioLoadingPage === 'profile' ? 'Loading sync history…' : 'Sync history is currently unavailable.'}</p>`}</section>`;
 }
 async function loadPortfolio(offset = 0) {
@@ -1411,6 +1427,21 @@ async function cloudSync() {
   } catch (error) { toast(error.message); }
   finally { busy = false; render(); }
 }
+async function loadUnrecognizedReports(offset = 0) {
+  const account = state.account;
+  const loading = { loading: true, offset };
+  unrecognizedReports = loading;
+  render();
+  try {
+    const result = await api('/api/gmail/reports?status=unrecognized&offset=' + offset);
+    if (state.account !== account || unrecognizedReports !== loading) return;
+    unrecognizedReports = { ...result, offset };
+  } catch {
+    if (unrecognizedReports !== loading) return;
+    unrecognizedReports = { error: true, offset };
+  }
+  if (page === 'profile') render();
+}
 document.addEventListener('click', async e => {
   const addCompare = e.target.closest('[data-compare-add]');
   if (addCompare) {
@@ -1503,12 +1534,19 @@ document.addEventListener('click', async e => {
   }
   if (action === 'gmail-action') await gmailAction();
   if (action === 'cloud-sync') await cloudSync();
+  if (action === 'unrecognized-toggle') {
+    if (unrecognizedReports) { unrecognizedReports = null; render(); }
+    else await loadUnrecognizedReports();
+  }
+  if (action === 'unrecognized-next' && unrecognizedReports) await loadUnrecognizedReports(unrecognizedReports.offset + 50);
+  if (action === 'unrecognized-prev' && unrecognizedReports) await loadUnrecognizedReports(Math.max(0, unrecognizedReports.offset - 50));
   if (action === 'authorize') location.href = '/auth/google';
   if (action === 'cloud-disconnect') {
     if (!confirm('Disconnect Gmail and permanently delete this account’s imported reports from D1?')) return;
     try {
       await api('/api/gmail/disconnect', {});
       cloudGmail = null;
+      unrecognizedReports = null;
       privacyDraft = null;
       portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
       portfolioLoadId++; cloudLoadId++;

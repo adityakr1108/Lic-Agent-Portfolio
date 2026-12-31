@@ -87,6 +87,30 @@ test('queue budget is shared and resets on the next UTC day', async () => {
   } finally { db.db.close(); }
 });
 
+test('unrecognized report list returns only the connected account’s affected reports', async () => {
+  const db = new D1(), email = 'agent@example.com', sid = 'report-list-session', now = Date.now();
+  const env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test', GOOGLE_REDIRECT_URI: 'https://app.example/auth/google/callback' };
+  try {
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,?)').run(email, 'test', now);
+    db.db.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(sid).digest('base64url'), email, now + 60000);
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,?)').run(email, email, now);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(email, 'test');
+    db.db.prepare('INSERT INTO gmail_links VALUES (?,?)').run(email, email);
+    for (const [id, state] of [['bad', 'unrecognized'], ['good', 'done']]) {
+      db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)')
+        .run(email, id, 'Premium due list', now, 'test', await seal(env, JSON.stringify({ subject: id }), 'summary:' + email + ':' + id));
+      db.db.prepare('INSERT INTO portfolio_imports(agent_id,message_id,state) VALUES (?,?,?)').run(email, id, state);
+    }
+    const request = status => new Request('https://app.example/api/gmail/reports?status=' + status,
+      { headers: { Cookie: '__Host-app_session=' + sid } });
+    const result = await (await gmailRoute(request('unrecognized'), env)).json();
+    assert.deepEqual(result.reports.map(r => r.message_id), ['bad']);
+    assert.equal(result.reports[0].subject, 'bad');
+    assert.equal((await gmailRoute(request('invalid'), env)).status, 400);
+  } finally { db.db.close(); }
+});
+
 test('payment pages index existing records in the background and paginate dates and duplicates', async () => {
   const db = new D1(), messages = [];
   const env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),

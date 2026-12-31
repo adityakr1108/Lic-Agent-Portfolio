@@ -307,8 +307,11 @@ export async function gmailRoute(request, env, ctx) {
   if (path === '/api/gmail/reports' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(100000, Number(url.searchParams.get('offset')) || 0));
     const policy = url.searchParams.get('policy');
+    const status = url.searchParams.get('status');
+    if (status && status !== 'unrecognized') return reply({ error: 'Invalid report status.' }, 400);
     if (policy && !/^\d{9,10}$/.test(policy)) return reply({ error: 'Enter a 9 or 10 digit policy number.' }, 400);
-    const filter = policy ? ' AND r.message_id IN (SELECT message_id FROM gmail_report_policies WHERE email=? AND policy_hash=?)' : '';
+    const filter = (policy ? ' AND r.message_id IN (SELECT message_id FROM gmail_report_policies WHERE email=? AND policy_hash=?)' : '')
+      + (status === 'unrecognized' ? " AND p.state='unrecognized'" : '');
     const args = policy ? [email, email, await policyHash(await policyKey(env), email, policy), Math.floor(offset)] : [email, Math.floor(offset)];
     const rows = await many(env.DB, `SELECT r.message_id,r.report_type,r.received_at,r.summary_cipher,p.state AS import_state,
       EXISTS(SELECT 1 FROM gmail_jobs j WHERE j.email=r.email AND j.message_id=r.message_id) AS queued,
