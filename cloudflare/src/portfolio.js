@@ -403,7 +403,7 @@ export async function portfolioRoute(request, env, agent) {
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
       LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
-        WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) AND r.report_type='Commission bill'
+        WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0) AND r.report_type IN ('Commission bill','Premium due list')
         ORDER BY e.received_at DESC,e.id DESC`, agent);
     const query = text(url.searchParams.get('q'), 120).toLowerCase();
     const decoded = await Promise.all(rows.map(async e => {

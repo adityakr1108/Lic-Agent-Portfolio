@@ -97,15 +97,17 @@ function licDetailRows(lines) {
   if (!premium && !commission) return [];
   const result = [];
   for (const line of text) {
-    const p = premium && line.match(/^(?:\d{1,5}[.)]?\s+)?(\d{9,10})\s+([\p{L}][\p{L} .'-]+?)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2,4}[-/]\d{1,3})\s+(Qly|Hly|Yly|Mly|Monthly|Yearly|Half-Yearly|Quarterly)\s+(\d{2}\/\d{4})\s+(?:([A-Z]{1,4})\s+)?([\d,]+(?:\.\d+)?)\s+(\d+)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/iu);
+    const p = premium && line.match(/^(?:\d{1,5}[.)]?\s+)?(\d{9,10})\s+([\p{L}][\p{L} .’'()\-]+?)\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2,4}[-/]\d{1,3})\s+(Qly|Hly|Yly|Mly|Monthly|Yearly|Half-Yearly|Quarterly)\s+(\d{2}\/\d{4})\s+(?:([A-Z]{1,4})\s+)?([\d,]+(?:\.\d+)?)\s+(\d+)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/iu);
     if (p) {
-      result.push({ recordType: 'premium-due', policyNumber: p[1], clientName: p[2].trim(), commencementDate: p[3],
+      const serial = line.match(/^(\d{1,5})[.)]?\s+\d{9,10}\b/);
+      result.push({ recordType: 'premium-due', ...(serial ? { serialNumber: serial[1] } : {}), policyNumber: p[1], clientName: p[2].trim(), commencementDate: p[3],
         planTerm: p[4], frequency: p[5], dueMonth: p[6], flag: p[7] || '', premiumAmount: p[8], dueCount: p[9],
         taxAmount: p[10], totalPremium: p[11], estimatedCommission: p[12] });
       continue;
     }
-    const c = commission && line.match(/^(?:\d{1,5}[.)]?\s+)?([\p{L}][\p{L} .'-]+?)\s+(\d{9,10})\s+(\d{2,4}[-/]\d{1,3})\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s+([A-Z0-9]{2,8})\s+(\d{2}\/\d{2}\/\d{4})\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/iu);
-    if (c) result.push({ recordType: 'commission-detail', clientName: c[1].trim(), policyNumber: c[2], planTerm: c[3],
+    const c = commission && line.match(/^(?:\d{1,5}[.)]?\s+)?([\p{L}][\p{L} .’'()\-]+?)\s+(\d{9,10})\s+(\d{2,4}[-/]\d{1,3})\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s+([A-Z0-9]{2,8})\s+(\d{2}\/\d{2}\/\d{4})\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)$/iu);
+    const serial = line.match(/^(\d{1,5})[.)]?\s+/);
+    if (c) result.push({ recordType: 'commission-detail', ...(serial ? { serialNumber: serial[1] } : {}), clientName: c[1].trim(), policyNumber: c[2], planTerm: c[3],
       reportDueDate: c[4], riskDate: c[5], branchCode: c[6], adjustmentDate: c[7], paidAmount: c[8], commissionAmount: c[9] });
   }
   return result.slice(0, 3000);

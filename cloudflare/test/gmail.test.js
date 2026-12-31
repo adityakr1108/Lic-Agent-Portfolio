@@ -41,6 +41,50 @@ class D1 {
   async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
 }
 
+test('payment activity includes premium due list fields alongside commission bills', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    const insertReport = db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)');
+    const insertEntry = db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)');
+    const due = { recordType: 'premium-due', serialNumber: '1', clientName: 'Sample Person',
+      policyNumber: '123456789', commencementDate: '28/02/2019', planTerm: '836/16', frequency: 'Qly',
+      dueMonth: '05/2025', flag: 'ST', premiumAmount: '4455.00', dueCount: '3',
+      taxAmount: '301.00', totalPremium: '13666', estimatedCommission: '668.25' };
+    for (const [id, type, fields] of [
+      ['due', 'Premium due list', due],
+      ['bill', 'Commission bill', { clientName: 'Another Person', policyNumber: '987654321', commissionAmount: '25' }]
+    ]) {
+      insertReport.run(agent, id, type, 20, 'unused', 'test');
+      insertEntry.run(agent, id, id, 20, await seal(env, JSON.stringify({ fields }), 'entry:' + agent + ':' + id));
+    }
+    const response = await portfolioRoute(new Request('https://app.example/api/portfolio/activity'), env, agent);
+    const entries = (await response.json()).entries;
+    assert.equal(entries.length, 2);
+    assert.deepEqual(entries.find(e => e.type === 'Premium due list').fields, due);
+    assert.ok(entries.some(e => e.type === 'Commission bill'));
+  } finally { db.db.close(); }
+});
+
+test('refresh migrations queue both premium due and commission reports', () => {
+  const db = new D1();
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run('one@example.com', 'one@example.com');
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run('one@example.com', 'test');
+    const insert = db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)');
+    insert.run('one@example.com', 'due', 'Premium due list', 1, 'test', 'test');
+    insert.run('one@example.com', 'bill', 'Commission bill', 1, 'test', 'test');
+    db.db.exec(readFileSync(new URL('../migrations/0014_refresh_premium_due_fields.sql', import.meta.url), 'utf8'));
+    db.db.exec(readFileSync(new URL('../migrations/0015_refresh_commission_reports.sql', import.meta.url), 'utf8'));
+    const jobs = db.db.prepare('SELECT message_id,reprocess FROM gmail_jobs').all();
+    assert.deepEqual(jobs.map(j => j.message_id).sort(), ['bill', 'due']);
+    assert.ok(jobs.every(j => j.reprocess === 1));
+    assert.ok(db.db.prepare('SELECT manual_requested_at FROM gmail_accounts').get().manual_requested_at);
+  } finally { db.db.close(); }
+});
+
 test('report status follows automatic import progress', () => {
   assert.equal(reportImportStatus({ reviewed: 0, import_state: 'done' }), 'Processed');
   assert.equal(reportImportStatus({ import_state: 'pending' }), 'Processing');

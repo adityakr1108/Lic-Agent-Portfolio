@@ -367,7 +367,7 @@ function portfolioSearch(id, value, placeholder, label = '') {
 }
 function payments() {
   if (state.cloud && state.connected) {
-    return heading('Commission bills', 'Browse commission records across your clients and policies.')
+    return heading('Payments', 'Browse premium due lists and commission bills across your clients and policies.')
       + commissionActivity(portfolio.activity || []);
   }
   const statuses = [...new Set(state.rows.map(r => r.status))];
@@ -393,10 +393,10 @@ function commissionActivity(rows) {
   };
   const loading = portfolioLoadingPage === 'payments';
   const pageNumber = (portfolio.activityHistory || []).length + 1;
-  const resultLabel = loading ? 'Loading commission records…' : rows.length + (rows.length === 1 ? ' record on this page' : ' records on this page');
+  const resultLabel = loading ? 'Loading payment records…' : rows.length + (rows.length === 1 ? ' record on this page' : ' records on this page');
   return '<section class="panel commission-panel" aria-labelledby="commission-title">'
     + '<header class="commission-header"><span class="commission-mark">' + icon('wallet') + '</span>'
-    + '<div><h2 id="commission-title" tabindex="-1">Commission activity</h2><p>Review imported bills by client and policy.</p></div></header>'
+    + '<div><h2 id="commission-title" tabindex="-1">Payment activity</h2><p>Review imported premium due lists and commission bills by client and policy.</p></div></header>'
     + '<div class="commission-filters">'
     + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan', 'Find a record')
     + '<label class="commission-sort">Sort by<select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
@@ -421,12 +421,21 @@ function commissionActivity(rows) {
           + (client ? esc(initials(client)) : icon('users')) + '</span><div><span class="activity-client-label">Client</span><h3>' + value(client) + '</h3></div></div>'
           + (r.type ? '<span class="activity-type">' + value(r.type) + '</span>' : '') + '</header>'
           + (flags ? '<div class="activity-card-badges">' + flags + '</div>' : '')
-          + '<dl class="activity-card-facts"><div class="activity-fact"><dt>Policy number</dt><dd>' + value(f.policyNumber) + '</dd></div>'
+          + (r.type === 'Premium due list'
+            ? '<dl class="activity-card-facts">'
+              + [['S.No', f.serialNumber], ['Policy number', f.policyNumber], ['Name of assured', f.clientName],
+                ['D.o.C · Commencement date', f.commencementDate], ['Pln/Tm · Plan / term', f.planTerm],
+                ['Mod · Mode', f.frequency], ['FUP · First unpaid premium month', f.dueMonth],
+                ['Flg · Flag', f.flag], ['Due · Installments due', f.dueCount]]
+                .map(([label, v]) => '<div class="activity-fact"><dt>' + esc(label) + '</dt><dd>' + value(v) + '</dd></div>').join('')
+              + '<div class="activity-fact"><dt>GST</dt><dd>' + amount(f.taxAmount) + '</dd></div>'
+              + '<div class="activity-fact"><dt>TotPrem · Total premium</dt><dd>' + amount(f.totalPremium) + '</dd></div></dl>'
+            : '<dl class="activity-card-facts"><div class="activity-fact"><dt>Policy number</dt><dd>' + value(f.policyNumber) + '</dd></div>'
           + '<div class="activity-fact"><dt>Plan / term</dt><dd>' + value(f.planTerm) + '</dd></div>'
           + '<div class="activity-fact"><dt>' + (r.type === 'Commission bill' ? 'Bill period' : 'Due date / month') + '</dt><dd>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</dd></div>'
           + (r.type === 'Commission bill' && f.adjustmentDate ? '<div class="activity-fact"><dt>Adjustment date</dt><dd>' + value(f.adjustmentDate) + '</dd></div>' : '')
-          + '</dl>'
-          + '<div class="activity-card-amounts"><div><span>' + (Number(String(premiumValue ?? '').replace(/,/g, '')) < 0 ? 'Premium adjustment' : 'Premium') + '</span><strong>' + amount(premiumValue) + '</strong></div>'
+              + '</dl>')
+          + '<div class="activity-card-amounts"><div><span>' + (r.type === 'Premium due list' ? 'InstPrem · Instalment premium' : Number(String(premiumValue ?? '').replace(/,/g, '')) < 0 ? 'Premium adjustment' : 'Premium') + '</span><strong>' + amount(premiumValue) + '</strong></div>'
           + '<div><span>' + commissionLabel + '</span><strong>' + commissionText + '</strong></div></div>'
           + '<div class="activity-card-foot"><button type="button" class="secondary" data-entry="' + esc(r.id) + '" aria-label="View details' + (client ? ' for ' + esc(client) : '') + '">View details ' + icon('arrow') + '</button></div>'
           + '</article>';
