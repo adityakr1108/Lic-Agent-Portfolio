@@ -47,7 +47,6 @@ let period = 'month';
 let search = '';
 let statusFilter = 'All';
 let busy = false;
-let cloudSyncTimer;
 let selectedId = null;
 let lastFocus = null;
 let toastTimer;
@@ -61,7 +60,6 @@ let compareIds = [], compareQuery = '', compareScenario = '';
 let advisorInput = { age: '', goal: 'savings', sumAssured: '', term: '', annualBudget: '', benefits: [] }, advisorAnswer = null, advisorBusy = false, advisorError = '';
 const advisorGoals = { 'child-education': 'Child education', savings: 'Savings', protection: 'Life protection', retirement: 'Retirement', income: 'Regular income', wealth: 'Long-term wealth', other: 'Other' };
 const advisorPriorities = { 'guaranteed-benefit': 'Guaranteed benefits', 'periodic-payout': 'Periodic payouts', 'lifelong-cover': 'Lifelong cover', 'child-benefit': 'Child-focused benefits', 'retirement-income': 'Retirement income', 'low-premium-cover': 'Lower-cost life cover', 'unit-linked-growth': 'Investment-linked growth' };
-let catalogTimer;
 let cloudGmail = null;
 let unrecognizedReports = null;
 let cloudLoadId = 0;
@@ -73,7 +71,7 @@ let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let activityType = '', activityPageSize = 20;
 let portfolioLoadingPage = null;
-let paymentIndexTimer = null;
+const pendingReads = new Map();
 let upcomingOffset = 0;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
@@ -95,7 +93,17 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 4200);
 }
-async function api(url, body) {
+function api(url, body) {
+  if (body !== undefined) return requestApi(url, body);
+  const key = (state.account || state.registered || '') + ':' + url;
+  if (pendingReads.has(key)) return pendingReads.get(key);
+  const request = requestApi(url);
+  pendingReads.set(key, request);
+  const clear = () => { if (pendingReads.get(key) === request) pendingReads.delete(key); };
+  request.then(clear, clear);
+  return request;
+}
+async function requestApi(url, body) {
   const cacheable = body === undefined && (url === '/api/state' || /^\/api\/portfolio\/(?:summary|activity|clients(?:\/[a-f0-9-]{36}(?:\/activity)?)?)(?:\?|$)/i.test(url));
   const accountKey = (state.account || safeStorageGet(offlinePrefix + 'account') || 'workspace').toLowerCase();
   const cacheKey = url === '/api/state' ? offlinePrefix + 'state' : offlinePrefix + accountKey + ':' + url;
@@ -146,6 +154,7 @@ function setNavigationOpen(open) {
 }
 function navigate(next, keepSearch = false) {
   const pageChanged = page !== next;
+  if (!pageChanged && !keepSearch) { setNavigationOpen(false); return; }
   clearTimeout(portfolioSearchTimer);
   if (pageChanged) { clientQuery = ''; activityQuery = ''; portfolio.activityOffset = 0; portfolio.activityHistory = []; }
   page = next;
@@ -155,6 +164,7 @@ function navigate(next, keepSearch = false) {
   render();
   if (menuWasOpen) main.focus({ preventScroll: true });
   if (pageChanged) window.scrollTo(0, 0);
+  if (['schemes', 'compare', 'advisor', 'calculator', 'search'].includes(next) && !catalog.records.length) refreshCatalog();
   if (state.cloud && state.connected && ['profile'].includes(next)) loadSyncStatus();
   if (state.cloud && state.connected && ['overview', 'payments', 'customers', 'profile'].includes(next)) loadPortfolio();
 }
@@ -417,7 +427,7 @@ function commissionActivity(rows) {
     + '<label class="commission-sort">Records per page<select id="activity-size">'
     + [20, 50].map(n => '<option value="' + n + '" ' + (activityPageSize === n ? 'selected' : '') + '>' + n + '</option>').join('') + '</select></label></div>'
     + '<div class="commission-results" aria-busy="' + loading + '">'
-    + (portfolio.activityIndexing ? '<p class="profile-sync-note" role="status">Existing payments are being indexed. This list will refresh automatically.</p>' : '')
+      + (portfolio.activityIndexing ? '<p class="profile-sync-note" role="status">Existing payments are being indexed. <button class="secondary" data-action="refresh-payments">Refresh payments</button></p>' : '')
     + (rows.length ? '<div class="activity-card-grid">'
       + rows.map(r => {
         const f = r.fields || {};
@@ -584,7 +594,7 @@ function gmailSettingsCard() {
       ${unrecognizedReports ? unrecognizedReportList() : ''}
       ${cloudGmail?.error ? `<p class="catalog-warning">${esc(cloudGmail.error)}</p>` : ''}
       <div class="settings-card-actions"><button class="primary" data-action="cloud-sync" ${syncing ? 'disabled' : ''}>${icon('refresh')}${syncing ? 'Syncing Gmail…' : 'Sync Gmail'}</button>
-        <span>Automatic sync every 3 days</span></div>`
+        <button class="secondary" data-action="refresh-profile">Refresh status</button><span>Automatic sync every 3 days</span></div>`
     : `<p>Connect an approved inbox to import reports from <strong>automailer.sdc@licindia.com</strong>.</p>
       ${state.configured ? '<button class="primary" data-action="authorize">Connect Gmail</button>' : '<p>Ask your workspace administrator to finish the Gmail setup.</p>'}`}
     <a class="settings-privacy-link" href="/privacy.html" target="_blank" rel="noopener">Read the privacy notice</a></section>`;
@@ -669,23 +679,10 @@ async function loadPortfolio(offset = 0) {
     if (activePage === 'overview') update.summary = await api('/api/portfolio/summary?upcomingOffset=' + upcomingOffset);
     if (activePage === 'payments') {
       const activityOffset = portfolio.activityOffset || 0;
-      let scanOffset = activityOffset, result, indexing = false;
-      const entries = [];
-      while (true) {
-        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&sort=' + activitySort
-          + '&limit=' + activityPageSize + '&type=' + encodeURIComponent(activityType) + '&q=' + encodeURIComponent(activityQuery.trim()));
-        if (id !== portfolioLoadId || page !== activePage) return;
-        entries.push(...result.entries);
-        indexing ||= Boolean(result.indexing);
-        if (entries.length >= activityPageSize || !result.more || result.nextOffset == null || result.nextOffset <= scanOffset) break;
-        scanOffset = result.nextOffset;
-      }
-      Object.assign(update, { activity: entries, activityTotal: result.total, activityMore: result.more,
-        activityNextOffset: result.nextOffset, activityOffset, activityIndexing: indexing });
-      clearTimeout(paymentIndexTimer);
-      if (indexing) paymentIndexTimer = setTimeout(() => {
-        if (page === 'payments' && state.connected && !portfolioLoadingPage && document.activeElement === document.body) loadPortfolio();
-      }, 15000);
+      const result = await api('/api/portfolio/activity?offset=' + activityOffset + '&sort=' + activitySort
+        + '&limit=' + activityPageSize + '&type=' + encodeURIComponent(activityType) + '&q=' + encodeURIComponent(activityQuery.trim()));
+      Object.assign(update, { activity: result.entries, activityTotal: result.total, activityMore: result.more,
+        activityNextOffset: result.nextOffset, activityOffset, activityIndexing: Boolean(result.indexing) });
     }
     if (activePage === 'customers') {
       const result = await api('/api/portfolio/clients?offset=' + offset + '&sort=' + clientSort + '&q=' + encodeURIComponent(clientQuery.trim()));
@@ -742,6 +739,7 @@ async function sendClientPaymentEmail(button) {
 }
 async function openClient(id, offset = 0) {
   try {
+    if (!catalog.records.length) await refreshCatalog();
     const [c, history] = await Promise.all([api('/api/portfolio/clients/' + encodeURIComponent(id)),
       api('/api/portfolio/clients/' + encodeURIComponent(id) + '/activity?offset=' + offset)]);
     if (!offset) lastFocus = document.activeElement;
@@ -791,12 +789,7 @@ async function loadSyncStatus() {
     const status = await api('/api/gmail/status');
     if (!state.connected || state.account !== account || loadId !== cloudLoadId) return;
     cloudGmail = status;
-    clearTimeout(cloudSyncTimer);
-    if (status.syncing || status.running || status.portfolioPending) cloudSyncTimer = setTimeout(() => {
-      loadSyncStatus();
-      if (['overview', 'payments', 'customers'].includes(page)) loadPortfolio(portfolio.offset || 0);
-    }, 15000);
-    if (['profile', 'overview', 'payments', 'customers'].includes(page)) render();
+    if (page === 'profile') render();
   } catch (error) { toast(error.message); }
 }
 const explanations = {
@@ -1272,7 +1265,7 @@ function openScheme(id) {
 async function refreshCatalog() {
   try {
     catalog = await api('/api/schemes');
-    if (page === 'search' || page === 'calculator') render();
+    if (['search', 'calculator', 'compare', 'advisor'].includes(page)) render();
     if (page === 'schemes') {
       const focused = document.activeElement;
       const restoreSearch = focused?.id === 'scheme-search';
@@ -1283,8 +1276,6 @@ async function refreshCatalog() {
         input.focus(); input.setSelectionRange(cursor, cursor);
       }
     }
-    clearTimeout(catalogTimer);
-    if (catalog.sync?.running) catalogTimer = setTimeout(refreshCatalog, 4000);
   } catch { /* The next manual refresh can retry. */ }
 }
 function linkedScheme(payment) {
@@ -1534,6 +1525,8 @@ document.addEventListener('click', async e => {
   }
   if (action === 'gmail-action') await gmailAction();
   if (action === 'cloud-sync') await cloudSync();
+  if (action === 'refresh-profile') await Promise.all([loadSyncStatus(), loadPortfolio()]);
+  if (action === 'refresh-payments') await loadPortfolio();
   if (action === 'unrecognized-toggle') {
     if (unrecognizedReports) { unrecognizedReports = null; render(); }
     else await loadUnrecognizedReports();
@@ -1811,9 +1804,7 @@ document.addEventListener('keydown', e => {
 try {
   state = await api('/api/state');
   render();
-  if (state.cloud && state.connected) loadSyncStatus();
   if (state.cloud && state.connected) loadPortfolio();
-  refreshCatalog();
   const auth = new URLSearchParams(location.search).get('auth');
   if (auth) {
     history.replaceState({}, '', '/');

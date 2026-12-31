@@ -142,6 +142,10 @@ test('payment pages index existing records in the background and paginate dates 
     assert.equal(first.entries[0].duplicateReportCount, 2);
     const second = await (await portfolioRoute(request(first.nextOffset), env, agent)).json();
     assert.equal(second.entries[0].fields.dueMonth, '07/2027');
+    const larger = await (await portfolioRoute(new Request('https://app.example/api/portfolio/activity?sort=due-desc&limit=20'), env, agent)).json();
+    assert.equal(larger.entries.length, 12);
+    assert.equal(larger.more, false);
+    assert.equal(larger.nextOffset, null);
     assert.equal(paymentDate('05/2025'), Date.UTC(2025, 4, 1));
   } finally { db.db.close(); }
 });
@@ -214,8 +218,8 @@ test('payment activity paginates all matching premium reports', async () => {
     const get = async query => (await portfolioRoute(new Request('https://app.example/api/portfolio/activity?' + query), env, agent)).json();
     const first = await get('type=Premium%20due%20list&limit=50');
     assert.equal(first.total, 55);
-    assert.equal(first.entries.length, 5);
-    assert.equal(first.nextOffset, 5);
+    assert.equal(first.entries.length, 50);
+    assert.equal(first.nextOffset, 50);
     const last = await get('type=Premium%20due%20list&limit=50&offset=50');
     assert.equal(last.entries.length, 5);
     assert.equal(last.more, false);

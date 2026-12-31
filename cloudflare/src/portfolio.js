@@ -461,7 +461,7 @@ export async function portfolioRoute(request, env, agent) {
         LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
         WHERE e.agent_id=? AND e.generation=COALESCE(p.active_generation,0)
           AND r.report_type IN ('Commission bill','Premium due list') LIMIT 5)`, agent);
-      if (!pending || small?.n >= 5) return reply(await indexedPaymentPage(env, agent, sort, offset, reportType));
+        if (!pending || small?.n >= 5) return reply(await indexedPaymentPage(env, agent, sort, offset, reportType, pageSize));
     }
     const rows = await all(env.DB, `SELECT e.*,r.report_type FROM portfolio_entries e
       LEFT JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id

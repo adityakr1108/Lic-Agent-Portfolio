@@ -84,11 +84,11 @@ export async function paymentIndexPending(db, agent) {
     WHERE e.agent_id=? AND ${activeWhere} AND x.group_key IS NULL LIMIT 1`, agent));
 }
 
-export async function indexedPaymentPage(env, agent, sort, offset, reportType = '') {
+export async function indexedPaymentPage(env, agent, sort, offset, reportType = '', size = 5) {
   const order = sort === 'due-asc' ? 'due_ms IS NULL,due_ms ASC,received_at DESC,entry_id DESC'
     : sort === 'due-desc' ? 'due_ms IS NULL,due_ms DESC,received_at DESC,entry_id DESC'
     : sort === 'oldest' ? 'received_at ASC,entry_id ASC' : 'received_at DESC,entry_id DESC';
-  const size = 5;
+  size = [20, 50].includes(size) ? size : 5;
   const groups = await all(env.DB, `WITH ranked AS (
     SELECT x.group_key,x.due_ms,e.received_at,e.id AS entry_id,
       ROW_NUMBER() OVER (PARTITION BY x.group_key ORDER BY e.received_at DESC,e.id DESC) AS rn,
@@ -103,17 +103,25 @@ export async function indexedPaymentPage(env, agent, sort, offset, reportType = 
       AND x.group_key IS NOT NULL AND x.group_key<>'!excluded'`, agent, reportType, reportType);
   const more = groups.length > size;
   const page = groups.slice(0, size);
+  if (!page.length) return { entries: [], total: count?.n || 0, more, nextOffset: null, indexing: await paymentIndexPending(env.DB, agent) };
+  const members = await all(env.DB, `WITH ranked_members AS (
+    SELECT e.*,r.report_type,x.group_key,ROW_NUMBER() OVER (PARTITION BY x.group_key ORDER BY e.received_at DESC,e.id DESC) AS rn
+    ${activeJoin} JOIN payment_activity_index x ON x.agent_id=e.agent_id AND x.entry_id=e.id
+    WHERE e.agent_id=? AND ${activeWhere} AND x.group_key IN (SELECT value FROM json_each(?)))
+    SELECT * FROM ranked_members WHERE rn<=2 ORDER BY received_at DESC,id DESC`, agent, JSON.stringify(page.map(g => g.group_key)));
+  const byGroup = new Map();
+  for (const member of members) {
+    if (!byGroup.has(member.group_key)) byGroup.set(member.group_key, []);
+    byGroup.get(member.group_key).push(member);
+  }
   const entries = [];
   for (const group of page) {
-    const members = await all(env.DB, `SELECT e.*,r.report_type ${activeJoin}
-      JOIN payment_activity_index x ON x.agent_id=e.agent_id AND x.entry_id=e.id
-      WHERE e.agent_id=? AND x.group_key=? AND ${activeWhere}
-      ORDER BY e.received_at DESC,e.id DESC LIMIT 2`, agent, group.group_key);
-    const row = members[0];
+    const groupMembers = byGroup.get(group.group_key) || [];
+    const row = groupMembers[0];
     if (!row) continue;
     const data = JSON.parse(await open(env, row.data_cipher, 'entry:' + agent + ':' + row.id));
     const fields = activityFields(data.fields || {}, row.report_type);
-    for (const member of members.slice(1)) {
+    for (const member of groupMembers.slice(1)) {
       const other = JSON.parse(await open(env, member.data_cipher, 'entry:' + agent + ':' + member.id));
       const extra = activityFields(other.fields || {}, member.report_type);
       for (const [key, value] of Object.entries(extra)) if (fields[key] == null || fields[key] === '') fields[key] = value;
