@@ -15,3 +15,15 @@ test('sitemap lists canonical public pages and robots advertises it', () => {
     assert.ok(readPublic(file).includes('rel="canonical" href="' + origin + path + '"'));
   }
 });
+
+test('homepage is a standalone public page without workspace requests', () => {
+  const html = readPublic('index.html');
+  for (const text of ['Client portfolios', 'Premium tracking', 'Client reminders', 'href="/workspace"']) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.ok(html.includes('href="/privacy"') && html.includes('href="/terms"'));
+  assert.doesNotMatch(html, /<script\b|\/api\/state|app\.js/i);
+  const workspace = readPublic('workspace.html');
+  assert.ok(workspace.includes('<meta name="robots" content="noindex">'));
+  assert.ok(workspace.includes('src="/app.js"'));
+});

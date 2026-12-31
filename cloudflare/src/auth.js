@@ -114,7 +114,7 @@ export async function authRoute(request, env) {
     }
   }
   if (path === '/auth/signin' && request.method === 'GET') {
-    if (!ready(env) || url.origin !== new URL(env.GOOGLE_SIGNIN_REDIRECT_URI).origin) return redirect('/?auth=setup');
+    if (!ready(env) || url.origin !== new URL(env.GOOGLE_SIGNIN_REDIRECT_URI).origin) return redirect('/workspace?auth=setup');
     const state = random(), verifier = random(), id = await hash(state);
     await run(db, 'INSERT INTO gmail_oauth_flows VALUES (?,?,?)', id, await seal(env, verifier, 'flow:' + id), Date.now() + 600000);
     const params = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: env.GOOGLE_SIGNIN_REDIRECT_URI,
@@ -139,11 +139,11 @@ export async function authRoute(request, env) {
         headers: { Authorization: 'Bearer ' + tokens.access_token }, signal: AbortSignal.timeout(20000) });
       if (!info.ok) throw new Error();
       const user = await info.json(), email = String(user.email || '').toLowerCase();
-      if (user.email_verified !== true || !await one(db, 'SELECT email FROM registrations WHERE email=?', email)) return redirect('/?auth=unregistered', [clear]);
+      if (user.email_verified !== true || !await one(db, 'SELECT email FROM registrations WHERE email=?', email)) return redirect('/workspace?auth=unregistered', [clear]);
       const sid = random();
       await run(db, 'INSERT INTO app_sessions VALUES (?,?,?)', await hash(sid), email, Date.now() + 7 * 86400000);
-      return redirect('/', [clear, cookie('__Host-app_session', sid, 604800)]);
-    } catch { return redirect('/?auth=failed', [clear]); }
+      return redirect('/workspace', [clear, cookie('__Host-app_session', sid, 604800)]);
+    } catch { return redirect('/workspace?auth=failed', [clear]); }
   }
   return null;
 }

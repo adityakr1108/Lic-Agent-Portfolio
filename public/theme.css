@@ -239,6 +239,15 @@ tbody tr:hover { background: #f2f9f7; }
 .public-home .public-home-note { font-size:13px !important; }
 .public-home nav { display:flex; flex-wrap:wrap; gap:18px; margin-top:16px; }
 .public-home nav a { font-weight:700; }
+.public-home { max-width:960px; padding:clamp(28px,6vw,80px) 24px; }
+.public-home h2 { margin:0 0 8px; color:var(--ink); font-size:clamp(22px,4vw,34px); line-height:1.25; }
+.public-features { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; width:100%; margin:16px 0; }
+.public-features section { padding:18px; border:1px solid #cfdee2; border-radius:14px; background:#fff; }
+.public-features h3 { margin:0 0 8px; color:var(--ink); font-size:17px; }
+.public-features p { margin:0; color:var(--muted); line-height:1.55; font-size:14px; }
+.public-home nav { align-items:center; }
+.public-home nav .primary { color:#fff; text-decoration:none; }
+@media(max-width:760px) { .public-features { grid-template-columns:1fr; } }
 @media (min-width: 761px) and (max-width: 1050px) {
   .sidebar { width: 210px; flex-basis: 210px; padding: 24px 12px 16px; }
   .stats { grid-template-columns: repeat(2,minmax(0,1fr)); }

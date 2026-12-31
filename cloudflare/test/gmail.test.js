@@ -759,7 +759,7 @@ test('OAuth, encrypted import, PDF extraction and per-account isolation', async 
     const state = new URL(start.headers.get('location')).searchParams.get('state');
     const flow = start.headers.get('set-cookie').split(';')[0];
     const callback = await gmailRoute(request('/auth/google/callback?state=' + state + '&code=' + id, flow + '; ' + appCookie), env);
-    assert.equal(callback.headers.get('location'), '/?auth=connected');
+    assert.equal(callback.headers.get('location'), '/workspace?auth=connected');
     return appCookie;
   }
   try {
