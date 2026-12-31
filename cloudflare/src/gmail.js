@@ -4,6 +4,7 @@ import { seal, open } from './vault.js';
 import { queuePortfolioImport, advancePortfolioImports } from './portfolio.js';
 import { pdfLines, tableRows, layoutSummary } from './report-tables.js';
 import { appSession, agentProfile } from './auth.js';
+import { queueDispatchReady, sendQueueMessages } from './queue-dispatch.js';
 
 export const LIC_SENDER = 'automailer.sdc@licindia.com';
 
@@ -306,8 +307,11 @@ export async function gmailRoute(request, env, ctx) {
   if (path === '/api/gmail/reports' && request.method === 'GET') {
     const offset = Math.max(0, Math.min(100000, Number(url.searchParams.get('offset')) || 0));
     const policy = url.searchParams.get('policy');
+    const status = url.searchParams.get('status');
+    if (status && status !== 'unrecognized') return reply({ error: 'Invalid report status.' }, 400);
     if (policy && !/^\d{9,10}$/.test(policy)) return reply({ error: 'Enter a 9 or 10 digit policy number.' }, 400);
-    const filter = policy ? ' AND r.message_id IN (SELECT message_id FROM gmail_report_policies WHERE email=? AND policy_hash=?)' : '';
+    const filter = (policy ? ' AND r.message_id IN (SELECT message_id FROM gmail_report_policies WHERE email=? AND policy_hash=?)' : '')
+      + (status === 'unrecognized' ? " AND p.state='unrecognized'" : '');
     const args = policy ? [email, email, await policyHash(await policyKey(env), email, policy), Math.floor(offset)] : [email, Math.floor(offset)];
     const rows = await many(env.DB, `SELECT r.message_id,r.report_type,r.received_at,r.summary_cipher,p.state AS import_state,
       EXISTS(SELECT 1 FROM gmail_jobs j WHERE j.email=r.email AND j.message_id=r.message_id) AS queued,
@@ -546,7 +550,7 @@ async function processGmailJob(env, email, job, access, now) {
 
 // Queue messages contain opaque identifiers only. D1 remains the source of truth.
 export async function dispatchGmailJobs(env, target = null, now = Date.now()) {
-  if (!env.GMAIL_QUEUE) return;
+  if (!env.GMAIL_QUEUE || !await queueDispatchReady(env, now)) return;
   await statement(env.DB, `UPDATE gmail_jobs SET dispatch_id=lower(hex(randomblob(16)))
     WHERE dispatch_id IS NULL AND (? IS NULL OR email=?)`, target, target).run();
   const jobs = await many(env.DB, `SELECT dispatch_id FROM gmail_jobs WHERE next_at<=? AND lease_until<=?
@@ -556,7 +560,10 @@ export async function dispatchGmailJobs(env, target = null, now = Date.now()) {
   const ids = jobs.map(j => j.dispatch_id);
   await statement(env.DB, `UPDATE gmail_jobs SET dispatched_at=? WHERE dispatch_id IN (SELECT value FROM json_each(?))`,
     now, JSON.stringify(ids)).run();
-  try { await env.GMAIL_QUEUE.sendBatch(ids.map(id => ({ body: { kind: 'gmail', id } }))); }
+  try {
+    if (!await sendQueueMessages(env, ids.map(id => ({ body: { kind: 'gmail', id } })), now))
+      await statement(env.DB, 'UPDATE gmail_jobs SET dispatched_at=0 WHERE dispatch_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).run();
+  }
   catch (e) {
     await statement(env.DB, 'UPDATE gmail_jobs SET dispatched_at=0 WHERE dispatch_id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).run();
     throw e;

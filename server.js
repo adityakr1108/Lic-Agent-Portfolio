@@ -124,6 +124,10 @@ const files = new Map([
   ['/theme.css', ['public/theme.css', 'text/css; charset=utf-8']],
   ['/brand-mark.svg', ['public/brand-mark.svg', 'image/svg+xml']],
   ['/brand-mark-120.png', ['public/brand-mark-120.png', 'image/png']],
+    ['/robots.txt', ['public/robots.txt', 'text/plain; charset=utf-8']],
+    ['/sitemap.xml', ['public/sitemap.xml', 'application/xml; charset=utf-8']],
+    ['/privacy', ['public/privacy.html', 'text/html; charset=utf-8']],
+    ['/terms', ['public/terms.html', 'text/html; charset=utf-8']],
   ['/privacy.html', ['public/privacy.html', 'text/html; charset=utf-8']],
   ['/terms.html', ['public/terms.html', 'text/html; charset=utf-8']]
 ]);

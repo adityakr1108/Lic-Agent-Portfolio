@@ -11,6 +11,7 @@ import { scheduledWork } from '../src/scheduler.js';
 import { SOURCES } from '../src/source.js';
 import { seal } from '../src/vault.js';
 import { consumePaymentIndex, dispatchPaymentIndexes, paymentDate, indexPayment } from '../src/payment-index.js';
+import { queueDispatchReady, sendQueueMessages, DAILY_MESSAGE_BUDGET } from '../src/queue-dispatch.js';
 
 class D1 {
   constructor() {
@@ -30,6 +31,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0013_link_client_report_activity.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0016_payment_activity_index.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0018_policy_search_prefixes.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0019_queue_dispatch_budget.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -43,6 +45,71 @@ class D1 {
   }
   async batch(ops) { const results = []; for (const op of ops) results.push(await op.run()); return results; }
 }
+
+test('queue quota pauses dispatch until the next UTC day and keeps Gmail jobs pending', async () => {
+  const db = new D1(), now = Date.UTC(2026, 11, 31, 16), tomorrow = Date.UTC(2027, 0, 1);
+  let calls = 0;
+  const env = { DB: db, GMAIL_QUEUE: { async sendBatch() {
+    calls++;
+    if (calls === 1) throw new Error('You have exceeded the daily write operations limit in Queues free tier (10253)');
+  } } };
+  const email = 'agent@example.com';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(email, email);
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,0)').run(email, 'test');
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(email, 'test');
+    db.db.prepare('INSERT INTO gmail_links VALUES (?,?)').run(email, email);
+    db.db.prepare('INSERT INTO gmail_jobs(email,message_id) VALUES (?,?)').run(email, 'msg1');
+    await dispatchGmailJobs(env, null, now);
+    assert.equal(calls, 1);
+    assert.equal(db.db.prepare('SELECT dispatched_at FROM gmail_jobs').get().dispatched_at, 0);
+    assert.equal(await queueDispatchReady(env, tomorrow - 1), false);
+    await dispatchGmailJobs(env, null, tomorrow - 1);
+    assert.equal(calls, 1);
+    await dispatchGmailJobs(env, null, tomorrow);
+    assert.equal(calls, 2);
+    assert.equal(db.db.prepare('SELECT dispatched_at FROM gmail_jobs').get().dispatched_at, tomorrow);
+  } finally { db.db.close(); }
+});
+
+test('queue budget is shared and resets on the next UTC day', async () => {
+  const db = new D1(), now = Date.UTC(2026, 11, 31, 12);
+  let calls = 0;
+  const env = { DB: db, GMAIL_QUEUE: { async sendBatch() { calls++; } } };
+  const messages = Array.from({ length: 100 }, () => ({ body: { kind: 'test' } }));
+  try {
+    for (let i = 0; i < DAILY_MESSAGE_BUDGET / messages.length; i++)
+      assert.equal(await sendQueueMessages(env, messages, now), true);
+    assert.equal(await sendQueueMessages(env, messages, now), false);
+    assert.equal(calls, 25);
+    assert.equal(await queueDispatchReady(env, now), false);
+    assert.equal(await sendQueueMessages(env, messages, Date.UTC(2027, 0, 1)), true);
+  } finally { db.db.close(); }
+});
+
+test('unrecognized report list returns only the connected account’s affected reports', async () => {
+  const db = new D1(), email = 'agent@example.com', sid = 'report-list-session', now = Date.now();
+  const env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test', GOOGLE_REDIRECT_URI: 'https://app.example/auth/google/callback' };
+  try {
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,?)').run(email, 'test', now);
+    db.db.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(sid).digest('base64url'), email, now + 60000);
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,?)').run(email, email, now);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(email, 'test');
+    db.db.prepare('INSERT INTO gmail_links VALUES (?,?)').run(email, email);
+    for (const [id, state] of [['bad', 'unrecognized'], ['good', 'done']]) {
+      db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)')
+        .run(email, id, 'Premium due list', now, 'test', await seal(env, JSON.stringify({ subject: id }), 'summary:' + email + ':' + id));
+      db.db.prepare('INSERT INTO portfolio_imports(agent_id,message_id,state) VALUES (?,?,?)').run(email, id, state);
+    }
+    const request = status => new Request('https://app.example/api/gmail/reports?status=' + status,
+      { headers: { Cookie: '__Host-app_session=' + sid } });
+    const result = await (await gmailRoute(request('unrecognized'), env)).json();
+    assert.deepEqual(result.reports.map(r => r.message_id), ['bad']);
+    assert.equal(result.reports[0].subject, 'bad');
+    assert.equal((await gmailRoute(request('invalid'), env)).status, 400);
+  } finally { db.db.close(); }
+});
 
 test('payment pages index existing records in the background and paginate dates and duplicates', async () => {
   const db = new D1(), messages = [];
@@ -75,6 +142,10 @@ test('payment pages index existing records in the background and paginate dates 
     assert.equal(first.entries[0].duplicateReportCount, 2);
     const second = await (await portfolioRoute(request(first.nextOffset), env, agent)).json();
     assert.equal(second.entries[0].fields.dueMonth, '07/2027');
+    const larger = await (await portfolioRoute(new Request('https://app.example/api/portfolio/activity?sort=due-desc&limit=20'), env, agent)).json();
+    assert.equal(larger.entries.length, 12);
+    assert.equal(larger.more, false);
+    assert.equal(larger.nextOffset, null);
     assert.equal(paymentDate('05/2025'), Date.UTC(2025, 4, 1));
   } finally { db.db.close(); }
 });
@@ -147,8 +218,8 @@ test('payment activity paginates all matching premium reports', async () => {
     const get = async query => (await portfolioRoute(new Request('https://app.example/api/portfolio/activity?' + query), env, agent)).json();
     const first = await get('type=Premium%20due%20list&limit=50');
     assert.equal(first.total, 55);
-    assert.equal(first.entries.length, 5);
-    assert.equal(first.nextOffset, 5);
+    assert.equal(first.entries.length, 50);
+    assert.equal(first.nextOffset, 50);
     const last = await get('type=Premium%20due%20list&limit=50&offset=50');
     assert.equal(last.entries.length, 5);
     assert.equal(last.more, false);
