@@ -79,11 +79,28 @@ function cleanFields(input, contact) {
 function tokens(value) {
   return [...new Set(text(value, 200).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])].slice(0, 20);
 }
+export function policyPrefixWords(value) {
+  return tokens(value).flatMap(w => Array.from({ length: Math.max(0, Math.min(w.length, 30) - 1) }, (_, i) => w.slice(0, i + 2)));
+}
+// Gradually extend the search index for policies created before prefix search.
+export async function indexPolicyPrefixes(env, limit = 10) {
+  const rows = await all(env.DB, 'SELECT agent_id,id,client_id,data_cipher FROM client_policies WHERE prefix_indexed=0 LIMIT ?', limit);
+  if (!rows.length) return;
+  const key = await indexKey(env);
+  for (const row of rows) {
+    const policy = JSON.parse(await open(env, row.data_cipher, 'policy:' + row.agent_id + ':' + row.id));
+    const hashes = await Promise.all(policyPrefixWords(policy.policyNumber).map(w => indexHash(key, row.agent_id, 'word:' + w)));
+    await env.DB.batch([
+      stmt(env.DB, 'INSERT OR IGNORE INTO portfolio_search(agent_id,client_id,token_hash) SELECT ?,?,value FROM json_each(?)', row.agent_id, row.client_id, JSON.stringify(hashes)),
+      stmt(env.DB, 'UPDATE client_policies SET prefix_indexed=1 WHERE agent_id=? AND id=?', row.agent_id, row.id)
+    ]);
+  }
+}
 async function searchStatements(db, key, agent, clientId, fields, policies) {
   const names = tokens(fields.clientName).flatMap(w => [
     w, ...Array.from({ length: Math.max(0, Math.min(w.length, 30) - 1) }, (_, i) => w.slice(0, i + 2))
   ]);
-  const words = [...new Set([...names, ...[fields.clientId, ...policies].flatMap(tokens)])];
+  const words = [...new Set([...names, ...[fields.clientId, ...policies].flatMap(tokens), ...policies.flatMap(policyPrefixWords)])];
   const hashes = await Promise.all(words.map(w => indexHash(key, agent, 'word:' + w)));
   return [
     stmt(db, 'DELETE FROM portfolio_search WHERE agent_id=? AND client_id=?', agent, clientId),
@@ -255,6 +272,7 @@ async function confirmDraft(env, agent, draft, input, contact, automatic = false
       ON CONFLICT(agent_id,id) DO UPDATE SET data_cipher=excluded.data_cipher,due_date=excluded.due_date,due_month=excluded.due_month,updated_at=excluded.updated_at`,
       agent, policyId, clientId, policyHash, await seal(env, JSON.stringify(policy), 'policy:' + agent + ':' + policyId), policy.dueDate || null, policy.dueMonth || null, now),
     ...await searchStatements(env.DB, key, agent, clientId, profile, numbers),
+    stmt(env.DB, 'UPDATE client_policies SET prefix_indexed=1 WHERE agent_id=? AND id=?', agent, policyId),
   ];
   if (!automatic) ops.push(stmt(env.DB, "UPDATE portfolio_drafts SET state='accepted' WHERE agent_id=? AND id=? AND state='pending'", agent, draft.id));
   await env.DB.batch(ops);
@@ -594,7 +612,7 @@ export async function portfolioRoute(request, env, agent) {
         GROUP BY ps.client_id HAVING COUNT(DISTINCT ps.token_hash)=?
         ORDER BY MAX(c.updated_at) ${order},ps.client_id ${order} LIMIT 21 OFFSET ?`, agent, ...hashes, hashes.length, offset);
     } else rows = await all(env.DB, `SELECT id FROM clients WHERE agent_id=? ORDER BY updated_at ${order},id ${order} LIMIT 21 OFFSET ?`, agent, offset);
-    const clients = await Promise.all(rows.slice(0, 20).map(r => clientDetail(env, agent, r.id)));
+    const clients = await Promise.all(rows.slice(0, url.searchParams.get('suggest') === '1' ? 8 : 20).map(r => clientDetail(env, agent, r.id)));
     const totalRow = words.length
       ? await one(env.DB, `SELECT COUNT(*) AS n FROM (SELECT client_id FROM portfolio_search WHERE agent_id=?
           AND token_hash IN (${hashesForCount.map(() => '?').join(',')}) GROUP BY client_id HAVING COUNT(DISTINCT token_hash)=?)`,

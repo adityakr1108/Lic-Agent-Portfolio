@@ -1,6 +1,7 @@
 import { recognizeImage } from './scanner.js';
 import { calculatorPage, bindCalculator, selectCalculatorScheme } from './premium-calculator.js';
 import { paymentEmailDraft, paymentEmailLink } from './client-email.js';
+import { clientLookupOptions, clientLookupValues } from './client-lookup.js';
 
 const paths = {
   calculator: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h1m3 0h1m3 0h.1M8 15h1m3 0h1m3 0h.1M8 18h1m3 0h1m3 0h.1"/>',
@@ -75,6 +76,7 @@ let paymentEmailContext = null;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
+let clientSuggestions = [];
 let authMode = 'signin';
 let signupEmail = '';
 let scanRun = 0;
@@ -183,14 +185,16 @@ function openEntry(fields = {}, scanFirst = false) {
     + '<div class="scan-options"><label class="secondary">' + icon('camera') + 'Take photo<input class="file-input" type="file" accept="image/*" capture="environment" data-scan></label>'
     + '<label class="secondary">' + icon('upload') + 'Upload image<input class="file-input" type="file" accept="image/jpeg,image/png,image/webp" data-scan></label></div>'
     + '<p id="scan-status" class="detail-copy" role="status">Images are read on your device. Only extracted text is sent for processing.</p>'
-    + '<form id="client-entry-form"><p><label>Link an existing client (optional)<br><input id="link-client-search" autocomplete="off"></label>'
-    + '<input type="hidden" name="existingClientId"><span id="link-client-results"></span></p><div class="entry-grid">'
+    + '<form id="client-entry-form"><div class="lookup-field"><label>Find an existing client or policy (optional)<br><input id="link-client-search" data-client-lookup autocomplete="off" placeholder="Type a name or policy number"></label>'
+    + '<div class="client-suggestions" data-client-suggestions aria-live="polite"></div></div><p class="detail-copy" data-lookup-status role="status"></p><input type="hidden" name="existingClientId"><div class="entry-grid">'
     + entryFields.map(([key,label,type,required]) => {
       let value = fields[key] ?? '';
       if (type === 'date') value = inputDate(value);
       if (type === 'number') value = String(value).replace(/,/g, '');
-      return '<label>' + esc(label) + (required ? ' *' : '') + '<input name="' + key + '" type="' + type + '" value="' + esc(value)
-        + '" maxlength="100" ' + (required ? 'required' : '') + (type === 'number' ? ' min="0" step="0.01"' : '') + '></label>';
+      const lookup = ['clientName', 'policyNumber'].includes(key);
+      const field = '<label>' + esc(label) + (required ? ' *' : '') + '<input name="' + key + '" type="' + type + '" value="' + esc(value)
+        + '" maxlength="100" ' + (lookup ? 'data-client-lookup autocomplete="off" ' : '') + (required ? 'required' : '') + (type === 'number' ? ' min="0" step="0.01"' : '') + '></label>';
+      return lookup ? '<div class="lookup-field">' + field + '<div class="client-suggestions" data-client-suggestions aria-live="polite"></div></div>' : field;
     }).join('') + '</div>'
     + (scanText ? '<details class="history-item"><summary>Extracted text</summary><pre class="report-text">' + esc(scanText) + '</pre></details>' : '')
     + '<div class="toolbar"><button class="primary" type="submit">Save client portfolio</button>'
@@ -633,15 +637,22 @@ async function loadPortfolio(offset = 0) {
   }
 }
 async function findLinkClients(input) {
-  const id = ++linkSearchId, results = document.querySelector('#link-client-results');
-  if (!results || input.value.trim().length < 2) return;
+  const id = ++linkSearchId, results = input.closest('.lookup-field')?.querySelector('[data-client-suggestions]');
+  const query = input.value.trim();
+  if (!results || query.length < 2) return;
+  results.textContent = 'Searching…';
   try {
-    const result = await api('/api/portfolio/clients?q=' + encodeURIComponent(input.value.trim()));
+    const result = await api('/api/portfolio/clients?suggest=1&q=' + encodeURIComponent(query));
     if (id !== linkSearchId || !results.isConnected) return;
-    results.innerHTML = result.clients.slice(0, 8).map(c => '<button type="button" class="text-button" data-link-client="'
-      + esc(c.id) + '" data-name="' + esc(c.clientName) + '">' + esc(c.clientName) + ' · ' + esc(c.clientId || 'No client ID') + '</button>').join('')
-      || '<small>No matching clients.</small>';
-  } catch (error) { toast(error.message); }
+    clientSuggestions = clientLookupOptions(result.clients, query);
+    results.innerHTML = clientSuggestions.map(({ client, policy }, index) => '<button type="button" class="client-suggestion" data-link-client="'
+      + index + '"><strong>' + esc(client.clientName) + '</strong><span>'
+      + (policy?.policyNumber ? 'Policy ' + esc(policy.policyNumber) : 'No policy recorded')
+      + (policy?.planTerm ? ' · ' + esc(policy.planTerm) : '') + '</span></button>').join('')
+      || '<small>No matching clients or policies.</small>';
+  } catch (error) {
+    if (id === linkSearchId && results.isConnected) results.textContent = 'Could not search. Please try again.';
+  }
 }
 async function openPaymentEmail(clientId, policyId) {
   try {
@@ -1398,11 +1409,24 @@ document.addEventListener('click', async e => {
   if (client) { await openClient(client.dataset.client); return; }
   const link = e.target.closest('[data-link-client]');
   if (link) {
-    document.querySelector('[name="existingClientId"]').value = link.dataset.linkClient;
-    const name = document.querySelector('#client-entry-form [name="clientName"]');
-    if (name) name.value = link.dataset.name || name.value;
-    document.querySelector('#link-client-search').value = link.textContent;
-    document.querySelector('#link-client-results').textContent = 'Client selected.';
+    const option = clientSuggestions[Number(link.dataset.linkClient)];
+    const form = document.querySelector('#client-entry-form');
+    if (!option || !form) return;
+    const values = clientLookupValues(option.client, option.policy);
+    for (const [key, value] of Object.entries(values)) {
+      const field = form.elements.namedItem(key);
+      if (!field) continue;
+      let v = value;
+      if (field.type === 'date') v = inputDate(v);
+      if (key === 'dueMonth' && /^\d{4}-\d{2}$/.test(v)) v = v.slice(5) + '/' + v.slice(0, 4);
+      field.value = v;
+    }
+    form.elements.namedItem('existingClientId').value = option.client.id;
+    form.querySelector('#link-client-search').value = option.client.clientName + (option.policy?.policyNumber ? ' · ' + option.policy.policyNumber : '');
+    form.querySelectorAll('[data-client-suggestions]').forEach(el => { el.textContent = ''; });
+    form.querySelector('[data-lookup-status]').textContent = 'Saved details filled in. Review before saving.';
+    linkSearchId++;
+    clientSuggestions = [];
     return;
   }
   const row = e.target.closest('[data-payment]');
@@ -1613,9 +1637,12 @@ document.addEventListener('input', e => {
     clearTimeout(portfolioSearchTimer);
     portfolioSearchTimer = setTimeout(() => loadPortfolio(0), 300);
   }
-  if (e.target.id === 'link-client-search') {
-    document.querySelector('[name="existingClientId"]').value = '';
-    document.querySelector('#link-client-results').textContent = '';
+  if (e.target.matches('[data-client-lookup]')) {
+    const form = e.target.closest('form');
+    form.elements.namedItem('existingClientId').value = '';
+    form.querySelector('[data-lookup-status]').textContent = '';
+    form.querySelectorAll('[data-client-suggestions]').forEach(el => { el.textContent = ''; });
+    clientSuggestions = [];
     linkSearchId++;
     clearTimeout(linkSearchTimer);
     linkSearchTimer = setTimeout(() => findLinkClients(e.target), 250);

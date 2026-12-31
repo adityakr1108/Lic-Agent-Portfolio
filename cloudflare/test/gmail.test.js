@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints, dispatchGmailJobs, consumeGmailJob, reportImportStatus } from '../src/gmail.js';
-import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports, consumePortfolioLinks, compatibleNames } from '../src/portfolio.js';
+import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports, consumePortfolioLinks, compatibleNames, indexPolicyPrefixes } from '../src/portfolio.js';
 import { pdfLines, tableRows } from '../src/report-tables.js';
 import { authRoute, appSession } from '../src/auth.js';
 import { scheduledWork } from '../src/scheduler.js';
@@ -27,6 +27,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0011_lic_report_layouts.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0012_queue_missing_portfolios.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0013_link_client_report_activity.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0016_policy_search_prefixes.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -443,6 +444,12 @@ test('reviewed drafts create isolated client portfolios with multiple policies',
     assert.equal(result.clients[0].policies.length, 2);
     assert.equal((await (await call('/api/portfolio/clients?q=Sam', agent)).json()).clients.length, 1);
     assert.equal((await (await call('/api/portfolio/clients?q=123456789', agent)).json()).clients.length, 1);
+    assert.equal((await (await call('/api/portfolio/clients?suggest=1&q=1234567', agent)).json()).clients.length, 1);
+    db.db.prepare('DELETE FROM portfolio_search WHERE agent_id=?').run(agent);
+    db.db.prepare('UPDATE client_policies SET prefix_indexed=0 WHERE agent_id=?').run(agent);
+    await indexPolicyPrefixes(env);
+    assert.equal((await (await call('/api/portfolio/clients?suggest=1&q=1234567', agent)).json()).clients.length, 1);
+    assert.equal((await (await call('/api/portfolio/clients?suggest=1&q=1234567', other)).json()).clients.length, 0);
     assert.equal((await (await call('/api/portfolio/clients', other)).json()).clients.length, 0);
     assert.ok(!db.db.prepare('SELECT profile_cipher FROM clients').get().profile_cipher.includes('Sample Person'));
     await db.batch(await draftStatements(env, agent, 'msg3', { documents: [{ text: 'Policy Number: 123456781' }] }, false));

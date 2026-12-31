@@ -153,6 +153,11 @@ tbody tr:hover { background: #f2f9f7; }
 .file-input { position: absolute; width: 1px !important; height: 1px; opacity: 0; overflow: hidden; }
 .entry-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; margin-bottom: 20px; }
 .entry-grid label { display: grid; gap: 6px; font-weight: 600; color: #35535e; }
+.lookup-field { min-width: 0; }
+.client-suggestions:not(:empty) { display: grid; gap: 5px; margin: 6px 0 12px; }
+.client-suggestion { display: grid; gap: 3px; text-align: left; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: #f3f8f7; color: var(--ink); cursor: pointer; }
+.client-suggestion span { font-size: 12px; color: var(--muted); }
+.client-suggestion:hover, .client-suggestion:focus-visible { border-color: #087b70; background: #e3f2ef; }
 .drawer form input:not([type="hidden"]) { min-width: 0; min-height: 42px; border: 1px solid #cfdee2; background: #fbfdfd; border-radius: 9px; color: var(--ink); }
 .drawer form .file-input { min-height: 0; }
 .history-item { color: var(--muted); }
