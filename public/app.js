@@ -70,6 +70,7 @@ let portfolio = { summary: null, clients: [], drafts: [], settings: null, histor
 let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
 let portfolioLoadingPage = null;
+let paymentIndexTimer = null;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
@@ -402,6 +403,7 @@ function commissionActivity(rows) {
     + '<label class="commission-sort">Sort by<select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
       '<option value="' + value + '" ' + (activitySort === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label></div>'
     + '<div class="commission-results" aria-busy="' + loading + '">'
+    + (portfolio.activityIndexing ? '<p class="profile-sync-note" role="status">Existing payments are being indexed. This list will refresh automatically.</p>' : '')
     + (rows.length ? '<div class="activity-card-grid">'
       + rows.map(r => {
         const f = r.fields || {};
@@ -440,7 +442,7 @@ function commissionActivity(rows) {
           + '<div class="activity-card-foot"><button type="button" class="secondary" data-entry="' + esc(r.id) + '" aria-label="View details' + (client ? ' for ' + esc(client) : '') + '">View details ' + icon('arrow') + '</button></div>'
           + '</article>';
       }).join('')
-      + '</div>' : '<div class="empty">' + (loading ? 'Loading commission records…' : activityQuery.trim() ? 'No commission records match your search.' : 'No commission bills to show yet.') + '</div>')
+      + '</div>' : '<div class="empty">' + (loading ? 'Loading payment records…' : portfolio.activityIndexing ? 'Preparing payment records…' : activityQuery.trim() ? 'No payment records match your search.' : 'No payment records to show yet.') + '</div>')
     + '</div><footer class="commission-footer"><span role="status">' + resultLabel + '</span>'
     + '<nav class="commission-pagination" aria-label="Commission activity pages"><span>Page ' + pageNumber + '</span>'
     + '<button type="button" class="secondary" data-action="activity-prev" ' + (loading || pageNumber === 1 ? 'disabled' : '') + '>Previous</button>'
@@ -610,7 +612,12 @@ async function loadPortfolio(offset = 0) {
         if (result.entries.length || !result.more || result.nextOffset <= scanOffset) break;
         scanOffset = result.nextOffset;
       } while (true);
-      Object.assign(update, { activity: result.entries, activityMore: result.more, activityNextOffset: result.nextOffset, activityOffset });
+      Object.assign(update, { activity: result.entries, activityMore: result.more, activityNextOffset: result.nextOffset,
+        activityOffset, activityIndexing: Boolean(result.indexing) });
+      clearTimeout(paymentIndexTimer);
+      if (result.indexing) paymentIndexTimer = setTimeout(() => {
+        if (page === 'payments' && state.connected && !portfolioLoadingPage && document.activeElement === document.body) loadPortfolio();
+      }, 15000);
     }
     if (activePage === 'customers') {
       const result = await api('/api/portfolio/clients?offset=' + offset + '&sort=' + clientSort + '&q=' + encodeURIComponent(clientQuery.trim()));
