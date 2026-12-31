@@ -66,7 +66,7 @@ export function clientActivityFields(input, reportType) {
   const f = activityFields(input, reportType);
   const common = ['planTerm','planName','frequency','commencementDate','maturityDate','sumAssured','status'];
   const specific = reportType === 'Premium due list'
-    ? ['dueDate','dueMonth','premiumAmount','dueCount','taxAmount','totalPremium']
+    ? ['dueDate','dueMonth','flag','premiumAmount','dueCount','taxAmount','totalPremium']
     : reportType === 'Commission bill'
       ? ['reportDueDate','paidAmount','adjustmentDate']
       : ['Premium receipt','Renewal','Maturity','Claim'].includes(reportType)

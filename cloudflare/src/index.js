@@ -47,7 +47,7 @@ async function portfolioGet(request, env, agent) {
       }
     } catch { /* Revision lookup is optional; D1 remains available. */ }
   }
-  const cacheKey = 'policymitra:portfolio:v8:' + agentTag + ':' + revision + ':' + url.pathname + url.search;
+  const cacheKey = 'policymitra:portfolio:v9:' + agentTag + ':' + revision + ':' + url.pathname + url.search;
   if (privateRead && redisUrl && redisToken && revisionKnown) {
     try {
       const cached = await fetch(redisUrl + '/get/' + encodeURIComponent(cacheKey), {

@@ -83,7 +83,7 @@ export async function paymentIndexPending(db, agent) {
     WHERE e.agent_id=? AND ${activeWhere} AND x.group_key IS NULL LIMIT 1`, agent));
 }
 
-export async function indexedPaymentPage(env, agent, sort, offset) {
+export async function indexedPaymentPage(env, agent, sort, offset, reportType = '') {
   const order = sort === 'due-asc' ? 'due_ms IS NULL,due_ms ASC,received_at DESC,entry_id DESC'
     : sort === 'due-desc' ? 'due_ms IS NULL,due_ms DESC,received_at DESC,entry_id DESC'
     : sort === 'oldest' ? 'received_at ASC,entry_id ASC' : 'received_at DESC,entry_id DESC';
@@ -93,8 +93,13 @@ export async function indexedPaymentPage(env, agent, sort, offset) {
       ROW_NUMBER() OVER (PARTITION BY x.group_key ORDER BY e.received_at DESC,e.id DESC) AS rn,
       COUNT(*) OVER (PARTITION BY x.group_key) AS copies
     ${activeJoin} JOIN payment_activity_index x ON x.agent_id=e.agent_id AND x.entry_id=e.id
-    WHERE e.agent_id=? AND ${activeWhere} AND x.group_key IS NOT NULL AND x.group_key<>'!excluded')
-    SELECT * FROM ranked WHERE rn=1 ORDER BY ${order} LIMIT ? OFFSET ?`, agent, size + 1, offset);
+    WHERE e.agent_id=? AND ${activeWhere} AND (?='' OR r.report_type=?)
+      AND x.group_key IS NOT NULL AND x.group_key<>'!excluded')
+    SELECT * FROM ranked WHERE rn=1 ORDER BY ${order} LIMIT ? OFFSET ?`, agent, reportType, reportType, size + 1, offset);
+  const count = await one(env.DB, `SELECT COUNT(DISTINCT x.group_key) AS n ${activeJoin}
+    JOIN payment_activity_index x ON x.agent_id=e.agent_id AND x.entry_id=e.id
+    WHERE e.agent_id=? AND ${activeWhere} AND (?='' OR r.report_type=?)
+      AND x.group_key IS NOT NULL AND x.group_key<>'!excluded'`, agent, reportType, reportType);
   const more = groups.length > size;
   const page = groups.slice(0, size);
   const entries = [];
@@ -120,7 +125,7 @@ export async function indexedPaymentPage(env, agent, sort, offset) {
       type: row.report_type, fields,
       ...(group.copies > 1 ? { duplicateReportCount: group.copies } : {}) });
   }
-  return { entries, more, nextOffset: more ? offset + size : null, indexing: await paymentIndexPending(env.DB, agent) };
+  return { entries, total: count?.n || 0, more, nextOffset: more ? offset + size : null, indexing: await paymentIndexPending(env.DB, agent) };
 }
 
 // Existing entries are indexed incrementally through the queue after deployment.

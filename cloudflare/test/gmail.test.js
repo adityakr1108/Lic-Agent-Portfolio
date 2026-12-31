@@ -4,13 +4,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, reportHints, dispatchGmailJobs, consumeGmailJob, reportImportStatus } from '../src/gmail.js';
-import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports, consumePortfolioLinks, compatibleNames } from '../src/portfolio.js';
+import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports, consumePortfolioLinks, compatibleNames, indexPolicyPrefixes } from '../src/portfolio.js';
 import { pdfLines, tableRows } from '../src/report-tables.js';
 import { authRoute, appSession } from '../src/auth.js';
 import { scheduledWork } from '../src/scheduler.js';
 import { SOURCES } from '../src/source.js';
 import { seal } from '../src/vault.js';
-import { consumePaymentIndex, dispatchPaymentIndexes, paymentDate } from '../src/payment-index.js';
+import { consumePaymentIndex, dispatchPaymentIndexes, paymentDate, indexPayment } from '../src/payment-index.js';
 
 class D1 {
   constructor() {
@@ -29,6 +29,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0012_queue_missing_portfolios.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0013_link_client_report_activity.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0016_payment_activity_index.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0018_policy_search_prefixes.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -78,6 +79,25 @@ test('payment pages index existing records in the background and paginate dates 
   } finally { db.db.close(); }
 });
 
+test('agent profile loads legacy signup details and saves updated contact information', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test', GOOGLE_SIGNIN_REDIRECT_URI: 'https://app.example/callback' };
+  const email = 'agent@example.com', sid = 'profile-session';
+  try {
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,0)').run(email,
+      await seal(env, JSON.stringify({ name: 'Agent Name', clientId: 'A123', mobile: '9876543210' }), 'registration:' + email));
+    db.db.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(sid).digest('base64url'), email, Date.now() + 60000);
+    const headers = { Cookie: '__Host-app_session=' + sid, Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' };
+    const url = 'https://app.example/api/auth/profile';
+    const loaded = await (await authRoute(new Request(url, { headers }), env)).json();
+    assert.equal(loaded.profile.agentCode, 'A123');
+    const saved = await authRoute(new Request(url, { method: 'POST', headers,
+      body: JSON.stringify({ name: 'Updated Agent', agentCode: 'B456', mobile: '9876543210' }) }), env);
+    assert.equal(saved.status, 200);
+    assert.equal((await (await authRoute(new Request(url, { headers }), env)).json()).profile.name, 'Updated Agent');
+  } finally { db.db.close(); }
+});
+
 test('payment activity includes premium due list fields alongside commission bills', async () => {
   const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
   const agent = 'one@example.com';
@@ -102,6 +122,36 @@ test('payment activity includes premium due list fields alongside commission bil
     assert.equal(entries.length, 2);
     assert.deepEqual(entries.find(e => e.type === 'Premium due list').fields, due);
     assert.ok(entries.some(e => e.type === 'Commission bill'));
+    const filtered = await (await portfolioRoute(new Request('https://app.example/api/portfolio/activity?type=Premium%20due%20list&limit=50'), env, agent)).json();
+    assert.equal(filtered.total, 1);
+    assert.equal(filtered.entries[0].fields.dueMonth, '05/2025');
+    assert.equal(filtered.entries[0].fields.estimatedCommission, '668.25');
+  } finally { db.db.close(); }
+});
+
+test('payment activity paginates all matching premium reports', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)')
+      .run(agent, 'due', 'Premium due list', 20, 'test', 'test');
+    const insert = db.db.prepare('INSERT INTO portfolio_entries(agent_id,id,message_id,received_at,data_cipher) VALUES (?,?,?,?,?)');
+    for (let i = 0; i < 55; i++) {
+      const id = 'entry-' + i, fields = { policyNumber: String(100000000 + i), clientName: 'Person ' + i,
+        dueMonth: '01/2027', premiumAmount: '500', flag: 'ST' };
+      insert.run(agent, id, 'due', 20, await seal(env, JSON.stringify({ fields }), 'entry:' + agent + ':' + id));
+      await indexPayment(env, agent, id, 'due', 'Premium due list', fields);
+    }
+    const get = async query => (await portfolioRoute(new Request('https://app.example/api/portfolio/activity?' + query), env, agent)).json();
+    const first = await get('type=Premium%20due%20list&limit=50');
+    assert.equal(first.total, 55);
+    assert.equal(first.entries.length, 5);
+    assert.equal(first.nextOffset, 5);
+    const last = await get('type=Premium%20due%20list&limit=50&offset=50');
+    assert.equal(last.entries.length, 5);
+    assert.equal(last.more, false);
   } finally { db.db.close(); }
 });
 
@@ -119,6 +169,74 @@ test('refresh migrations queue both premium due and commission reports', () => {
     assert.deepEqual(jobs.map(j => j.message_id).sort(), ['bill', 'due']);
     assert.ok(jobs.every(j => j.reprocess === 1));
     assert.ok(db.db.prepare('SELECT manual_requested_at FROM gmail_accounts').get().manual_requested_at);
+  } finally { db.db.close(); }
+});
+
+test('upcoming premiums include client contact details and paginate without inventing due dates', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com', month = new Date().toISOString().slice(0, 7);
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    const client = db.db.prepare('INSERT INTO clients(agent_id,id,identity_hash,profile_cipher,updated_at) VALUES (?,?,?,?,0)');
+    const policy = db.db.prepare('INSERT INTO client_policies(agent_id,id,client_id,policy_hash,data_cipher,due_month,updated_at) VALUES (?,?,?,?,?,?,0)');
+    const ids = [];
+    for (let i = 0; i < 7; i++) {
+      const clientId = crypto.randomUUID(), policyId = crypto.randomUUID();
+      ids.push(clientId);
+      const profile = { clientName: 'Sample ' + i, phone: '9876543210', email: 'sample@example.com' };
+      const fields = { policyNumber: String(123456780 + i), dueMonth: month, premiumAmount: '500', frequency: 'Qly' };
+      client.run(agent, clientId, 'identity-' + i, await seal(env, JSON.stringify(profile), 'client:' + agent + ':' + clientId));
+      policy.run(agent, policyId, clientId, 'policy-' + i, await seal(env, JSON.stringify(fields), 'policy:' + agent + ':' + policyId), month);
+    }
+    const summary = async offset => (await portfolioRoute(new Request('https://app.example/api/portfolio/summary?upcomingOffset=' + offset), env, agent)).json();
+    const first = await summary(0), second = await summary(first.upcomingNextOffset);
+    assert.equal(first.upcoming, 7);
+    assert.equal(first.dueWithin30Days.length, 5);
+    assert.equal(second.dueWithin30Days.length, 2);
+    assert.equal(second.upcomingNextOffset, null);
+    assert.equal(first.dueWithin30Days[0].phone, '9876543210');
+    assert.equal(first.dueWithin30Days[0].email, 'sample@example.com');
+    assert.ok(first.dueWithin30Days[0].clientName);
+    assert.equal(first.dueWithin30Days[0].dueMonth, month);
+    assert.equal(first.dueWithin30Days[0].dueDate, undefined);
+    const update = fields => new Request('https://app.example/api/portfolio/clients/' + ids[0], {
+      method: 'POST', headers: { Origin: 'https://app.example', 'X-Requested-With': 'LICPortfolio' }, body: JSON.stringify(fields) });
+    assert.equal((await portfolioRoute(update({ phone: '123', email: '' }), env, agent)).status, 400);
+    assert.equal((await portfolioRoute(update({ phone: '9876500000', email: 'new@example.com' }), env, agent)).status, 200);
+    const details = await (await portfolioRoute(new Request('https://app.example/api/portfolio/clients/' + ids[0]), env, agent)).json();
+    assert.equal(details.phone, '9876500000');
+    assert.equal(details.email, 'new@example.com');
+    assert.equal(details.clientName, 'Sample 0');
+  } finally { db.db.close(); }
+});
+
+test('prior reported due months are recovered from older premium lists', async () => {
+  const db = new D1(), env = { DB: db, GMAIL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') };
+  const agent = 'one@example.com';
+  try {
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO gmail_accounts(email,refresh_cipher) VALUES (?,?)').run(agent, 'test');
+    const insert = db.db.prepare('INSERT INTO gmail_reports(email,message_id,report_type,received_at,report_cipher,summary_cipher) VALUES (?,?,?,?,?,?)');
+    for (const [id, month, received] of [['new', '12/2026', 200], ['old', '09/2026', 100]]) {
+      const fields = { clientName: 'Sample Person', policyNumber: '123456789', dueMonth: month,
+        frequency: 'Qly', planTerm: '165/17', premiumAmount: '500' };
+      const report = { documents: [{ rows: [fields] }] };
+      insert.run(agent, id, 'Premium due list', received, await seal(env, JSON.stringify(report), 'report:' + agent + ':' + id), 'test');
+      await queuePortfolioImport(db, agent, id).run();
+      await advancePortfolioImports(env, agent, 5, id);
+    }
+    const id = db.db.prepare('SELECT id FROM clients').get().id;
+    const getClient = async () => (await portfolioRoute(new Request('https://app.example/api/portfolio/clients/' + id), env, agent)).json();
+    let policy = (await getClient()).policies[0];
+    assert.equal(policy.dueMonth, '2026-12');
+    assert.equal(policy.previousDueMonth, '2026-09');
+    db.db.exec(readFileSync(new URL('../migrations/0017_refresh_previous_due_months.sql', import.meta.url), 'utf8'));
+    assert.equal(db.db.prepare("SELECT COUNT(*) n FROM portfolio_imports WHERE state='pending'").get().n, 2);
+    await advancePortfolioImports(env, agent, 5, 'old');
+    await advancePortfolioImports(env, agent, 5, 'new');
+    policy = (await getClient()).policies[0];
+    assert.equal(policy.dueMonth, '2026-12');
+    assert.equal(policy.previousDueMonth, '2026-09');
   } finally { db.db.close(); }
 });
 
@@ -480,6 +598,12 @@ test('reviewed drafts create isolated client portfolios with multiple policies',
     assert.equal(result.clients[0].policies.length, 2);
     assert.equal((await (await call('/api/portfolio/clients?q=Sam', agent)).json()).clients.length, 1);
     assert.equal((await (await call('/api/portfolio/clients?q=123456789', agent)).json()).clients.length, 1);
+    assert.equal((await (await call('/api/portfolio/clients?suggest=1&q=1234567', agent)).json()).clients.length, 1);
+    db.db.prepare('DELETE FROM portfolio_search WHERE agent_id=?').run(agent);
+    db.db.prepare('UPDATE client_policies SET prefix_indexed=0 WHERE agent_id=?').run(agent);
+    await indexPolicyPrefixes(env);
+    assert.equal((await (await call('/api/portfolio/clients?suggest=1&q=1234567', agent)).json()).clients.length, 1);
+    assert.equal((await (await call('/api/portfolio/clients?suggest=1&q=1234567', other)).json()).clients.length, 0);
     assert.equal((await (await call('/api/portfolio/clients', other)).json()).clients.length, 0);
     assert.ok(!db.db.prepare('SELECT profile_cipher FROM clients').get().profile_cipher.includes('Sample Person'));
     await db.batch(await draftStatements(env, agent, 'msg3', { documents: [{ text: 'Policy Number: 123456781' }] }, false));
@@ -537,7 +661,8 @@ test('OAuth, encrypted import, PDF extraction and per-account isolation', async 
   });
   async function login(id) {
     const email = id + '@example.com', sid = 'session-' + id;
-    db.db.prepare('INSERT INTO registrations VALUES (?,?,0)').run(email, 'test');
+    db.db.prepare('INSERT INTO registrations VALUES (?,?,0)').run(email,
+      await seal(env, JSON.stringify({ name: id, clientId: id, mobile: '9876543210' }), 'registration:' + email));
     db.db.prepare('INSERT INTO app_sessions VALUES (?,?,?)').run(createHash('sha256').update(sid).digest('base64url'), email, Date.now() + 86400000);
     const appCookie = '__Host-app_session=' + sid;
     const start = await gmailRoute(request('/auth/google', appCookie), env);

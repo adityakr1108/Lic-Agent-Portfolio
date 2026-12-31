@@ -1,5 +1,6 @@
 import { recognizeImage } from './scanner.js';
 import { calculatorPage, bindCalculator, selectCalculatorScheme } from './premium-calculator.js';
+import { clientLookupOptions, clientLookupValues } from './client-lookup.js';
 
 const paths = {
   calculator: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h1m3 0h1m3 0h.1M8 15h1m3 0h1m3 0h.1M8 18h1m3 0h1m3 0h.1"/>',
@@ -69,11 +70,14 @@ let globalResults = { query: '', clients: [], loading: false, error: '' };
 let portfolio = { summary: null, clients: [], drafts: [], settings: null, history: null, more: false, offset: 0 };
 let portfolioLoadId = 0;
 let clientQuery = '', activityQuery = '', clientSort = 'recent', activitySort = 'due-desc', portfolioSearchTimer;
+let activityType = '', activityPageSize = 20;
 let portfolioLoadingPage = null;
 let paymentIndexTimer = null;
+let upcomingOffset = 0;
 let privacyDraft = null, privacySaving = false;
 let linkSearchTimer;
 let linkSearchId = 0;
+let clientSuggestions = [];
 let authMode = 'signin';
 let signupEmail = '';
 let scanRun = 0;
@@ -166,6 +170,7 @@ const entryFields = [
   ['clientId','Client ID','text'], ['phone','Mobile number','tel'], ['email','Email address','email'],
   ['planName','Plan name','text'], ['planTerm','Plan / term','text'], ['premiumAmount','Premium amount (INR)','number'],
   ['frequency','Payment frequency','text'], ['dueDate','Next due date','date'], ['dueMonth','Due month (MM/YYYY)','text'],
+  ['previousDueMonth','Previous premium due month (MM/YYYY)','text'],
   ['commencementDate','Commencement date','date'], ['maturityDate','Maturity date','date'],
   ['sumAssured','Sum assured (INR)','number'], ['status','Policy status','text']
 ];
@@ -182,14 +187,16 @@ function openEntry(fields = {}, scanFirst = false) {
     + '<div class="scan-options"><label class="secondary">' + icon('camera') + 'Take photo<input class="file-input" type="file" accept="image/*" capture="environment" data-scan></label>'
     + '<label class="secondary">' + icon('upload') + 'Upload image<input class="file-input" type="file" accept="image/jpeg,image/png,image/webp" data-scan></label></div>'
     + '<p id="scan-status" class="detail-copy" role="status">Images are read on your device. Only extracted text is sent for processing.</p>'
-    + '<form id="client-entry-form"><p><label>Link an existing client (optional)<br><input id="link-client-search" autocomplete="off"></label>'
-    + '<input type="hidden" name="existingClientId"><span id="link-client-results"></span></p><div class="entry-grid">'
+    + '<form id="client-entry-form"><div class="lookup-field"><label>Find an existing client or policy (optional)<br><input id="link-client-search" data-client-lookup autocomplete="off" placeholder="Type a name or policy number"></label>'
+    + '<div class="client-suggestions" data-client-suggestions aria-live="polite"></div></div><p class="detail-copy" data-lookup-status role="status"></p><input type="hidden" name="existingClientId"><div class="entry-grid">'
     + entryFields.map(([key,label,type,required]) => {
       let value = fields[key] ?? '';
       if (type === 'date') value = inputDate(value);
       if (type === 'number') value = String(value).replace(/,/g, '');
-      return '<label>' + esc(label) + (required ? ' *' : '') + '<input name="' + key + '" type="' + type + '" value="' + esc(value)
-        + '" maxlength="100" ' + (required ? 'required' : '') + (type === 'number' ? ' min="0" step="0.01"' : '') + '></label>';
+      const lookup = ['clientName', 'policyNumber'].includes(key);
+      const field = '<label>' + esc(label) + (required ? ' *' : '') + '<input name="' + key + '" type="' + type + '" value="' + esc(value)
+        + '" maxlength="100" ' + (lookup ? 'data-client-lookup autocomplete="off" ' : '') + (required ? 'required' : '') + (type === 'number' ? ' min="0" step="0.01"' : '') + '></label>';
+      return lookup ? '<div class="lookup-field">' + field + '<div class="client-suggestions" data-client-suggestions aria-live="polite"></div></div>' : field;
     }).join('') + '</div>'
     + (scanText ? '<details class="history-item"><summary>Extracted text</summary><pre class="report-text">' + esc(scanText) + '</pre></details>' : '')
     + '<div class="toolbar"><button class="primary" type="submit">Save client portfolio</button>'
@@ -394,14 +401,20 @@ function commissionActivity(rows) {
   };
   const loading = portfolioLoadingPage === 'payments';
   const pageNumber = (portfolio.activityHistory || []).length + 1;
-  const resultLabel = loading ? 'Loading payment records…' : rows.length + (rows.length === 1 ? ' record on this page' : ' records on this page');
+  const resultLabel = loading ? 'Loading payment records…' : rows.length + (rows.length === 1 ? ' record' : ' records')
+    + ' on this page' + (portfolio.activityTotal != null ? ' · ' + portfolio.activityTotal.toLocaleString('en-IN') + ' matching records' : '');
   return '<section class="panel commission-panel" aria-labelledby="commission-title">'
     + '<header class="commission-header"><span class="commission-mark">' + icon('wallet') + '</span>'
     + '<div><h2 id="commission-title" tabindex="-1">Payment activity</h2><p>Review imported premium due lists and commission bills by client and policy.</p></div></header>'
     + '<div class="commission-filters">'
     + portfolioSearch('activity-search', activityQuery, 'Search client, policy or plan', 'Find a record')
+    + '<label class="commission-sort">Report type<select id="activity-type">'
+    + [['', 'All reports'], ['Premium due list', 'Premium due lists'], ['Commission bill', 'Commission bills']].map(([v, label]) =>
+      '<option value="' + esc(v) + '" ' + (activityType === v ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label>'
     + '<label class="commission-sort">Sort by<select id="activity-sort">' + activitySortOptions.map(([value, label]) =>
-      '<option value="' + value + '" ' + (activitySort === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label></div>'
+      '<option value="' + value + '" ' + (activitySort === value ? 'selected' : '') + '>' + label + '</option>').join('') + '</select></label>'
+    + '<label class="commission-sort">Records per page<select id="activity-size">'
+    + [20, 50].map(n => '<option value="' + n + '" ' + (activityPageSize === n ? 'selected' : '') + '>' + n + '</option>').join('') + '</select></label></div>'
     + '<div class="commission-results" aria-busy="' + loading + '">'
     + (portfolio.activityIndexing ? '<p class="profile-sync-note" role="status">Existing payments are being indexed. This list will refresh automatically.</p>' : '')
     + (rows.length ? '<div class="activity-card-grid">'
@@ -427,7 +440,7 @@ function commissionActivity(rows) {
             ? '<dl class="activity-card-facts">'
               + [['S.No', f.serialNumber], ['Policy number', f.policyNumber], ['Name of assured', f.clientName],
                 ['D.o.C · Commencement date', f.commencementDate], ['Pln/Tm · Plan / term', f.planTerm],
-                ['Mod · Mode', f.frequency], ['FUP · First unpaid premium month', f.dueMonth],
+                ['Mod · Mode', f.frequency], ['FUP · First unpaid premium', f.dueMonth || f.dueDate],
                 ['Flg · Flag', f.flag], ['Due · Installments due', f.dueCount]]
                 .map(([label, v]) => '<div class="activity-fact"><dt>' + esc(label) + '</dt><dd>' + value(v) + '</dd></div>').join('')
               + '<div class="activity-fact"><dt>GST</dt><dd>' + amount(f.taxAmount) + '</dd></div>'
@@ -436,6 +449,10 @@ function commissionActivity(rows) {
           + '<div class="activity-fact"><dt>Plan / term</dt><dd>' + value(f.planTerm) + '</dd></div>'
           + '<div class="activity-fact"><dt>' + (r.type === 'Commission bill' ? 'Bill period' : 'Due date / month') + '</dt><dd>' + value(f.reportDueDate || f.dueDate || f.dueMonth) + '</dd></div>'
           + (r.type === 'Commission bill' && f.adjustmentDate ? '<div class="activity-fact"><dt>Adjustment date</dt><dd>' + value(f.adjustmentDate) + '</dd></div>' : '')
+          + [['Mode', f.frequency], ['FUP · First unpaid premium', f.dueMonth], ['Flag', f.flag],
+            ['Commencement date', f.commencementDate], ['Risk date', f.riskDate], ['CBO', f.branchCode]]
+            .filter(([, v]) => v != null && v !== '').map(([label, v]) =>
+              '<div class="activity-fact"><dt>' + esc(label) + '</dt><dd>' + value(v) + '</dd></div>').join('')
               + '</dl>')
           + '<div class="activity-card-amounts"><div><span>' + (r.type === 'Premium due list' ? 'InstPrem · Instalment premium' : Number(String(premiumValue ?? '').replace(/,/g, '')) < 0 ? 'Premium adjustment' : 'Premium') + '</span><strong>' + amount(premiumValue) + '</strong></div>'
           + '<div><span>' + commissionLabel + '</span><strong>' + commissionText + '</strong></div></div>'
@@ -476,13 +493,18 @@ function customers() {
       + (portfolioLoadingPage === 'customers' ? '<div class="empty">Loading clients…</div>' : portfolio.clients.length ? '<div class="client-card-grid">'
         + portfolio.clients.map(c => {
           const policies = c.policies || [];
-          const due = [...new Set(policies.map(p => p.dueDate || p.dueMonth).filter(Boolean))];
           return '<article class="client-card"><div class="client-card-head"><div class="client-avatar">' + esc(initials(c.clientName)) + '</div>'
             + '<div class="client-identity"><span>CLIENT PORTFOLIO</span><h3>' + esc(c.clientName) + '</h3><p>' + (c.clientId ? 'Client ID · ' + esc(c.clientId) : 'Client ID not recorded') + '</p></div>'
             + '<span class="client-policy-count">' + policies.length + (policies.length === 1 ? ' policy' : ' policies') + '</span></div>'
-            + '<div class="client-card-body"><div class="client-card-label">POLICY NUMBERS</div>'
-            + (policies.length ? '<div class="client-policy-list">' + policies.map(p => '<span class="client-policy-chip">' + esc(p.policyNumber || 'Number unavailable') + '</span>').join('') + '</div>' : '<p class="client-card-empty">No policy numbers recorded</p>')
-            + '<div class="client-due-row"><span>Due date / month</span><strong>' + esc(due.join(' · ') || '—') + '</strong></div></div>'
+            + '<div class="client-card-body">'
+            + (policies.length ? policies.map(p => '<section class="client-policy-detail"><div class="client-card-label">POLICY NUMBER</div>'
+              + '<span class="client-policy-chip">' + esc(p.policyNumber || 'Number unavailable') + '</span>'
+              + '<dl class="client-policy-facts">'
+              + [['Payment frequency', p.frequency], ['Plan / term', p.planTerm], ['Previous premium due month', p.previousDueMonth],
+                ['Last reported due month (FUP)', p.dueMonth], ['Next due date', p.dueDate],
+                ['Premium amount (INR)', p.premiumAmount != null && p.premiumAmount !== '' ? money(p.premiumAmount) : '']]
+                .map(([label, value]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value || 'Not recorded') + '</dd></div>').join('')
+              + '</dl></section>').join('') : '<p class="client-card-empty">No policies recorded</p>') + '</div>'
             + '<div class="client-card-foot"><button class="text-button" data-client="' + esc(c.id) + '" aria-label="Open portfolio for ' + esc(c.clientName) + '">Open portfolio ' + icon('arrow') + '</button></div></article>';
         }).join('')
       + '</div>' : '<div class="empty">' + (clientQuery ? 'No clients match your search.' : 'No client portfolios yet. Check Gmail sync in your profile.') + '</div>') + '</section>'
@@ -512,6 +534,14 @@ function gmailPage() {
           <div><p>Workspace account</p><h2>${esc(profileName)}</h2></div></div>
         <div class="profile-hero-actions"><button class="secondary" data-action="guide-open">${icon('book')}Quick start guide</button>
           <button class="secondary" data-action="logout">Sign out</button></div></section>
+        <section class="panel profile-settings-card"><div class="panel-head"><div><h2>Agent profile</h2>
+          <p>These details appear on client payment notifications.</p></div></div>
+          <form id="agent-profile-form" class="payment-email-form profile-agent-form">
+            <label>Agent name<input name="name" required maxlength="100" value="${esc(state.agentProfile?.name || '')}"></label>
+            <label>Mobile number<input name="mobile" type="tel" required maxlength="20" value="${esc(state.agentProfile?.mobile || '')}"></label>
+            <label>Agent code<input name="agentCode" required maxlength="80" value="${esc(state.agentProfile?.agentCode || '')}"></label>
+            <button type="submit" class="primary">Save agent profile</button>
+          </form></section>
         <div class="profile-settings-grid">${gmailSettingsCard()}${state.connected ? privacySettings() : ''}</div>
         ${state.connected ? syncHistory() + `<details id="profile-disconnect" class="panel profile-disconnect">
           <summary>Disconnect Gmail</summary><div><p>This removes the Gmail connection and permanently deletes imported data for this account.</p>
@@ -558,15 +588,32 @@ const portfolioFields = [
   ['clientName', 'Client name'], ['clientId', 'Client ID'], ['policyNumber', 'Policy number'],
   ['planName', 'Policy or plan name'], ['premiumAmount', 'Premium amount (INR)'], ['frequency', 'Payment frequency'],
   ['commencementDate', 'Commencement date'], ['maturityDate', 'Maturity date'], ['dueDate', 'Premium due date'],
-  ['dueMonth', 'Premium due month'], ['planTerm', 'Plan / term'],
+  ['dueMonth', 'Premium due month'], ['previousDueMonth', 'Previous premium due month'], ['planTerm', 'Plan / term'],
   ['sumAssured', 'Sum assured (INR)'], ['status', 'Policy status']
 ];
 function upcomingTable(rows) {
-  return '<section class="panel"><div class="panel-head"><div><h2>Upcoming premiums</h2><p>Due in the next 30 days or in the current due month, up to 50 records</p></div></div>'
-    + (rows.length ? '<div class="table-scroll"><table><thead><tr><th>Policy</th><th>Due date</th><th>Premium</th><th>Status</th></tr></thead><tbody>'
-      + rows.map(p => '<tr tabindex="0" role="button" data-client="' + esc(p.clientId) + '"><td>' + esc(p.policyNumber) + '</td><td>' + esc(p.dueDate || (p.dueMonth ? p.dueMonth + ' (month)' : '—')) + '</td><td>'
-        + (p.premiumAmount ? money(p.premiumAmount) : '—') + '</td><td>' + esc(p.status || 'Not recorded') + '</td></tr>').join('')
-      + '</tbody></table></div>' : '<div class="empty">No recorded due dates or due months in this period.</div>') + '</section>';
+  const summary = portfolio.summary || {};
+  const fact = (label, value) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(value || 'Not recorded') + '</dd></div>';
+  return '<section class="panel"><div class="panel-head"><div><h2>Upcoming premiums</h2><p>Due in the next 30 days or in the current due month</p></div></div>'
+    + (rows.length ? '<div class="upcoming-grid">' + rows.map(p =>
+      '<article class="upcoming-card"><header><div><span class="upcoming-caption">Client</span><h3>' + esc(p.clientName || 'Name not recorded') + '</h3></div>'
+      + '<button class="text-button" data-client="' + esc(p.clientId) + '">View client ' + icon('arrow') + '</button></header>'
+      + '<dl class="upcoming-facts">' + fact('Policy number', p.policyNumber) + fact('FUP · Due month', p.dueMonth)
+      + fact('Due date', p.dueDate) + fact('Premium', p.premiumAmount != null && p.premiumAmount !== '' ? money(p.premiumAmount) : '')
+      + fact('Payment mode', p.frequency) + fact('Status', p.status) + '</dl>'
+      + '<footer class="upcoming-contact">' + (contactLinks(p) || '<span>Contact details not recorded</span>')
+      + '<button class="text-button" data-client="' + esc(p.clientId) + '">' + (p.phone || p.email ? 'Edit contact' : 'Add contact') + '</button></footer></article>'
+    ).join('') + '</div>' : '<div class="empty">No recorded due dates or due months in this period.</div>')
+    + '<div class="upcoming-pagination">'
+    + (summary.upcomingOffset > 0 ? '<button class="secondary" data-action="upcoming-prev">Previous</button>' : '')
+    + (summary.upcomingNextOffset != null ? '<button class="secondary" data-action="upcoming-next">Next</button>' : '') + '</div></section>';
+}
+function contactLinks(client) {
+  const phone = String(client.phone || '').trim(), email = String(client.email || '').trim();
+  return (phone && /^\+?[\d ()-]{7,20}$/.test(phone)
+    ? '<a href="tel:' + esc(phone.replace(/[^+\d]/g, '')) + '">Call ' + esc(phone) + '</a>' : '')
+    + (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      ? '<a href="mailto:' + esc(encodeURIComponent(email)) + '">Email ' + esc(email) + '</a>' : '');
 }
 function privacySettings() {
   const s = portfolio.settings;
@@ -602,20 +649,24 @@ async function loadPortfolio(offset = 0) {
   render();
   try {
     let update = {};
-    if (['overview', 'payments'].includes(activePage)) update.summary = await api('/api/portfolio/summary');
+    if (activePage === 'overview') update.summary = await api('/api/portfolio/summary?upcomingOffset=' + upcomingOffset);
     if (activePage === 'payments') {
       const activityOffset = portfolio.activityOffset || 0;
-      let scanOffset = activityOffset, result;
-      do {
-        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&sort=' + activitySort + '&q=' + encodeURIComponent(activityQuery.trim()));
+      let scanOffset = activityOffset, result, indexing = false;
+      const entries = [];
+      while (true) {
+        result = await api('/api/portfolio/activity?offset=' + scanOffset + '&sort=' + activitySort
+          + '&limit=' + activityPageSize + '&type=' + encodeURIComponent(activityType) + '&q=' + encodeURIComponent(activityQuery.trim()));
         if (id !== portfolioLoadId || page !== activePage) return;
-        if (result.entries.length || !result.more || result.nextOffset <= scanOffset) break;
+        entries.push(...result.entries);
+        indexing ||= Boolean(result.indexing);
+        if (entries.length >= activityPageSize || !result.more || result.nextOffset == null || result.nextOffset <= scanOffset) break;
         scanOffset = result.nextOffset;
-      } while (true);
-      Object.assign(update, { activity: result.entries, activityMore: result.more, activityNextOffset: result.nextOffset,
-        activityOffset, activityIndexing: Boolean(result.indexing) });
+      }
+      Object.assign(update, { activity: entries, activityTotal: result.total, activityMore: result.more,
+        activityNextOffset: result.nextOffset, activityOffset, activityIndexing: indexing });
       clearTimeout(paymentIndexTimer);
-      if (result.indexing) paymentIndexTimer = setTimeout(() => {
+      if (indexing) paymentIndexTimer = setTimeout(() => {
         if (page === 'payments' && state.connected && !portfolioLoadingPage && document.activeElement === document.body) loadPortfolio();
       }, 15000);
     }
@@ -638,15 +689,39 @@ async function loadPortfolio(offset = 0) {
   }
 }
 async function findLinkClients(input) {
-  const id = ++linkSearchId, results = document.querySelector('#link-client-results');
-  if (!results || input.value.trim().length < 2) return;
+  const id = ++linkSearchId, results = input.closest('.lookup-field')?.querySelector('[data-client-suggestions]');
+  const query = input.value.trim();
+  if (!results || query.length < 2) return;
+  results.textContent = 'Searching…';
   try {
-    const result = await api('/api/portfolio/clients?q=' + encodeURIComponent(input.value.trim()));
+    const result = await api('/api/portfolio/clients?suggest=1&q=' + encodeURIComponent(query));
     if (id !== linkSearchId || !results.isConnected) return;
-    results.innerHTML = result.clients.slice(0, 8).map(c => '<button type="button" class="text-button" data-link-client="'
-      + esc(c.id) + '" data-name="' + esc(c.clientName) + '">' + esc(c.clientName) + ' · ' + esc(c.clientId || 'No client ID') + '</button>').join('')
-      || '<small>No matching clients.</small>';
-  } catch (error) { toast(error.message); }
+    clientSuggestions = clientLookupOptions(result.clients, query);
+    results.innerHTML = clientSuggestions.map(({ client, policy }, index) => '<button type="button" class="client-suggestion" data-link-client="'
+      + index + '"><strong>' + esc(client.clientName) + '</strong><span>'
+      + (policy?.policyNumber ? 'Policy ' + esc(policy.policyNumber) : 'No policy recorded')
+      + (policy?.planTerm ? ' · ' + esc(policy.planTerm) : '') + '</span></button>').join('')
+      || '<small>No matching clients or policies.</small>';
+  } catch (error) {
+    if (id === linkSearchId && results.isConnected) results.textContent = 'Could not search. Please try again.';
+  }
+}
+async function sendClientPaymentEmail(button) {
+  if (button.disabled) return;
+  button.dataset.requestId ||= crypto.randomUUID();
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = 'Sending notification…';
+  try {
+    await api('/api/portfolio/payment-email', { clientId: button.dataset.composeClient,
+      policyId: button.dataset.composePolicy, requestId: button.dataset.requestId });
+    button.textContent = 'Notification sent';
+    toast('Payment notification accepted by Resend.');
+  } catch (error) {
+    button.textContent = label;
+    button.disabled = false;
+    toast(error.message || 'Could not confirm sending. Retry the notification.');
+  }
 }
 async function openClient(id, offset = 0) {
   try {
@@ -663,7 +738,10 @@ async function openClient(id, offset = 0) {
     document.querySelector('.drawer-head > span').textContent = 'CLIENT PORTFOLIO';
     document.querySelector('#drawer-content').innerHTML = '<h2 id="drawer-title">' + esc(c.clientName) + '</h2>'
       + '<p>Client ID · ' + esc(c.clientId || 'Not recorded') + '</p>'
-      + (c.email ? '<p>Email · ' + esc(c.email) + '</p>' : '') + (c.phone ? '<p>Phone · ' + esc(c.phone) + '</p>' : '')
+      + '<div class="upcoming-contact">' + (contactLinks(c) || '<span>Contact details not recorded</span>') + '</div>'
+      + '<details class="contact-editor"' + (!c.email && !c.phone ? ' open' : '') + '><summary>Edit contact details</summary>'
+      + '<form id="client-contact-form" data-client-id="' + esc(c.id) + '"><label>Phone<input name="phone" type="tel" value="' + esc(c.phone || '') + '"></label>'
+      + '<label>Email<input name="email" type="email" value="' + esc(c.email || '') + '"></label><button type="submit" class="secondary">Save contact</button></form></details>'
       + c.policies.map(p => {
         const details = { ...p };
         for (const a of history.entries.filter(a => a.policyNumber === p.policyNumber)) {
@@ -675,6 +753,11 @@ async function openClient(id, offset = 0) {
         return '<h3>Policy ' + esc(p.policyNumber) + '</h3><dl class="detail-list">'
           + portfolioFields.filter(([k]) => !['clientName', 'clientId', 'policyNumber'].includes(k) && details[k])
             .map(([k, label]) => '<div><dt>' + esc(label) + '</dt><dd>' + esc(details[k]) + '</dd></div>').join('') + '</dl>'
+          + '<button class="secondary" data-compose-client="' + esc(c.id) + '" data-compose-policy="' + esc(p.id) + '" '
+          + (!c.email || !(p.dueDate || p.dueMonth) ? 'disabled' : '') + '>'
+          + icon('mail') + ' Send upcoming payment notification</button> '
+          + (!c.email ? '<p class="detail-copy">Add the client’s email to send a notification.</p>' : '')
+          + (!(p.dueDate || p.dueMonth) ? '<p class="detail-copy">Record a due date or month to send a notification.</p>' : '')
           + (scheme ? '<button class="secondary" data-calc-scheme="' + esc(scheme.id) + '">' + icon('calculator') + 'Calculate premium</button>' : '');
       }).join('')
       + '<h3>Policy activity history</h3>' + (history.indexing ? '<p class="detail-copy">Older activity is being indexed automatically.</p>' : '')
@@ -1362,15 +1445,30 @@ document.addEventListener('click', async e => {
   }
   const clientPage = e.target.closest('[data-client-page]');
   if (clientPage) { await openClient(clientPage.dataset.clientPage, Number(clientPage.dataset.offset)); return; }
+  const compose = e.target.closest('[data-compose-client]');
+  if (compose) { await sendClientPaymentEmail(compose); return; }
   const client = e.target.closest('[data-client]');
   if (client) { await openClient(client.dataset.client); return; }
   const link = e.target.closest('[data-link-client]');
   if (link) {
-    document.querySelector('[name="existingClientId"]').value = link.dataset.linkClient;
-    const name = document.querySelector('#client-entry-form [name="clientName"]');
-    if (name) name.value = link.dataset.name || name.value;
-    document.querySelector('#link-client-search').value = link.textContent;
-    document.querySelector('#link-client-results').textContent = 'Client selected.';
+    const option = clientSuggestions[Number(link.dataset.linkClient)];
+    const form = document.querySelector('#client-entry-form');
+    if (!option || !form) return;
+    const values = clientLookupValues(option.client, option.policy);
+    for (const [key, value] of Object.entries(values)) {
+      const field = form.elements.namedItem(key);
+      if (!field) continue;
+      let v = value;
+      if (field.type === 'date') v = inputDate(v);
+      if (key === 'dueMonth' && /^\d{4}-\d{2}$/.test(v)) v = v.slice(5) + '/' + v.slice(0, 4);
+      field.value = v;
+    }
+    form.elements.namedItem('existingClientId').value = option.client.id;
+    form.querySelector('#link-client-search').value = option.client.clientName + (option.policy?.policyNumber ? ' · ' + option.policy.policyNumber : '');
+    form.querySelectorAll('[data-client-suggestions]').forEach(el => { el.textContent = ''; });
+    form.querySelector('[data-lookup-status]').textContent = 'Saved details filled in. Review before saving.';
+    linkSearchId++;
+    clientSuggestions = [];
     return;
   }
   const row = e.target.closest('[data-payment]');
@@ -1418,6 +1516,10 @@ document.addEventListener('click', async e => {
   }
   if (action === 'clients-prev' || action === 'clients-next') {
     await loadPortfolio(Math.max(0, portfolio.offset + (action === 'clients-next' ? 20 : -20)));
+  }
+  if (action === 'upcoming-prev' || action === 'upcoming-next') {
+    upcomingOffset = action === 'upcoming-next' ? portfolio.summary?.upcomingNextOffset ?? upcomingOffset : Math.max(0, upcomingOffset - 5);
+    await loadPortfolio();
   }
   if (action === 'activity-prev' || action === 'activity-next') {
     const history = portfolio.activityHistory || [];
@@ -1472,8 +1574,10 @@ document.addEventListener('change', e => {
     clientSort = e.target.value;
     loadPortfolio(0);
   }
-  if (e.target.id === 'activity-sort') {
-    activitySort = e.target.value;
+  if (['activity-sort', 'activity-type', 'activity-size'].includes(e.target.id)) {
+    if (e.target.id === 'activity-sort') activitySort = e.target.value;
+    if (e.target.id === 'activity-type') activityType = e.target.value;
+    if (e.target.id === 'activity-size') activityPageSize = Number(e.target.value);
     portfolio.activityOffset = 0;
     portfolio.activityHistory = [];
     loadPortfolio();
@@ -1494,6 +1598,34 @@ document.addEventListener('change', e => {
   if (e.target.id === 'scheme-status') { schemeStatus = e.target.value; schemePage = 1; document.querySelector('#scheme-results').innerHTML = schemeResults(); }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'agent-profile-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const result = await api('/api/auth/profile', Object.fromEntries(new FormData(form)));
+      state.agentProfile = result.profile;
+      render();
+      toast('Agent profile saved.');
+    } catch (error) {
+      toast(error.message);
+      button.disabled = false;
+    }
+    return;
+  }
+  if (e.target.id === 'client-contact-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]'), id = form.dataset.clientId;
+    button.disabled = true;
+    try {
+      await api('/api/portfolio/clients/' + encodeURIComponent(id), Object.fromEntries(new FormData(form)));
+      await openClient(id);
+      if (page === 'overview') await loadPortfolio();
+      toast('Contact details saved.');
+    } catch (error) { toast(error.message); button.disabled = false; }
+    return;
+  }
   if (e.target.id === 'advisor-form') {
     e.preventDefault();
     if (advisorBusy) return;
@@ -1570,9 +1702,12 @@ document.addEventListener('input', e => {
     clearTimeout(portfolioSearchTimer);
     portfolioSearchTimer = setTimeout(() => loadPortfolio(0), 300);
   }
-  if (e.target.id === 'link-client-search') {
-    document.querySelector('[name="existingClientId"]').value = '';
-    document.querySelector('#link-client-results').textContent = '';
+  if (e.target.matches('[data-client-lookup]')) {
+    const form = e.target.closest('form');
+    form.elements.namedItem('existingClientId').value = '';
+    form.querySelector('[data-lookup-status]').textContent = '';
+    form.querySelectorAll('[data-client-suggestions]').forEach(el => { el.textContent = ''; });
+    clientSuggestions = [];
     linkSearchId++;
     clearTimeout(linkSearchTimer);
     linkSearchTimer = setTimeout(() => findLinkClients(e.target), 250);
