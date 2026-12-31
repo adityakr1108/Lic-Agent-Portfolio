@@ -1,6 +1,6 @@
 import { runTick } from './pipeline.js';
 import { authRoute } from './auth.js';
-import { scheduledWork } from './scheduler.js';
+import { scheduledWork, hasScheduledWork } from './scheduler.js';
 import { gmailRoute, gmailState, dispatchGmailJobs, consumeGmailJob, session } from './gmail.js';
 import { portfolioRoute } from './portfolio.js';
 import { dispatchPortfolioImports, consumePortfolioImport, dispatchPortfolioLinks, consumePortfolioLinks } from './portfolio.js';
@@ -96,6 +96,7 @@ async function portfolioGet(request, env, agent, ctx) {
 }
 export default {
   async scheduled(controller, env) {
+    if (!await hasScheduledWork(env.DB, controller.scheduledTime)) return;
     await scheduledWork(env, controller.scheduledTime);
     await dispatchGmailJobs(env);
     await dispatchPortfolioImports(env);

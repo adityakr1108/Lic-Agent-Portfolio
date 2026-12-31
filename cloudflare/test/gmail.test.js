@@ -7,7 +7,7 @@ import { gmailRoute, gmailState, runGmailTick, senderMatches, reportType, report
 import { labelledDrafts, draftStatements, portfolioRoute, queuePortfolioImport, advancePortfolioImports, consumePortfolioLinks, compatibleNames, indexPolicyPrefixes } from '../src/portfolio.js';
 import { pdfLines, tableRows } from '../src/report-tables.js';
 import { authRoute, appSession } from '../src/auth.js';
-import { scheduledWork } from '../src/scheduler.js';
+import { scheduledWork, hasScheduledWork } from '../src/scheduler.js';
 import { SOURCES } from '../src/source.js';
 import { seal } from '../src/vault.js';
 import { consumePaymentIndex, dispatchPaymentIndexes, paymentDate, indexPayment } from '../src/payment-index.js';
@@ -33,6 +33,7 @@ class D1 {
     this.db.exec(readFileSync(new URL('../migrations/0018_policy_search_prefixes.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0019_queue_dispatch_budget.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/0020_payment_backfill_state.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/0021_idle_scheduler.sql', import.meta.url), 'utf8'));
   }
   prepare(sql) {
     const db = this.db;
@@ -109,6 +110,22 @@ test('unrecognized report list returns only the connected account’s affected r
     assert.deepEqual(result.reports.map(r => r.message_id), ['bad']);
     assert.equal(result.reports[0].subject, 'bad');
     assert.equal((await gmailRoute(request('invalid'), env)).status, 400);
+  } finally { db.db.close(); }
+});
+
+test('idle scheduler skips work and wakes for pending imports or the next sync cycle', async () => {
+  const db = new D1(), now = Date.UTC(2026, 11, 30, 12, 1);
+  try {
+    db.db.prepare('UPDATE scheduler_state SET gmail_cycle=?,catalog_check_at=? WHERE id=1')
+      .run(Math.floor(now / (3 * 86400000)), now + 3600000);
+    db.db.exec('UPDATE payment_backfill_state SET done=1 WHERE id=1');
+    assert.equal(await hasScheduledWork(db, now), false);
+    const agent = 'agent@example.com';
+    db.db.prepare('INSERT INTO agents(id,email,created_at) VALUES (?,?,0)').run(agent, agent);
+    db.db.prepare('INSERT INTO portfolio_imports(agent_id,message_id) VALUES (?,?)').run(agent, 'message');
+    assert.equal(await hasScheduledWork(db, now), true);
+    db.db.exec('DELETE FROM portfolio_imports');
+    assert.equal(await hasScheduledWork(db, now + 3 * 86400000), true);
   } finally { db.db.close(); }
 });
 
