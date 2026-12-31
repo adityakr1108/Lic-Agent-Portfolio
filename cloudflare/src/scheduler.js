@@ -6,6 +6,32 @@ import { advancePortfolioImports, indexPolicyPrefixes } from './portfolio.js';
 const DAY = 86400000;
 const one = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
 const run = (db, sql, ...args) => db.prepare(sql).bind(...args).run();
+// One indexed readiness check keeps idle cron ticks from running every dispatcher.
+export async function hasScheduledWork(db, now = Date.now()) {
+  const date = new Date(now), month = date.toISOString().slice(0, 7);
+  const policyTick = Math.floor(now / 60000) % 5 === 0;
+  const lastDay = date.getUTCDate() === new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  const state = await one(db, `SELECT 1 AS ready FROM scheduler_state WHERE id=1 AND (
+    gmail_active=1 OR gmail_cycle<? OR
+    (? AND (policy_active=1 OR catalog_check_at<=? OR (? AND policy_month IS NOT ?))))`,
+    Math.floor(now / (3 * DAY)), Number(policyTick), now, Number(lastDay), month);
+  if (state) return true;
+  const jobs = await one(db, `SELECT 1 AS ready WHERE
+    EXISTS(SELECT 1 FROM gmail_accounts WHERE manual_requested_at IS NOT NULL AND next_sync_at<=? AND lease_until<=?) OR
+    EXISTS(SELECT 1 FROM gmail_jobs WHERE dispatched_at<? AND next_at<=? AND lease_until<=?) OR
+    EXISTS(SELECT 1 FROM portfolio_imports WHERE state='pending' AND lease_until<=?) OR
+    EXISTS(SELECT 1 FROM portfolio_entries WHERE link_checked=0 LIMIT 1) OR
+    EXISTS(SELECT 1 FROM client_policies WHERE prefix_indexed=0 LIMIT 1) OR
+    EXISTS(SELECT 1 FROM payment_backfill_state WHERE id=1 AND done=0) OR
+    EXISTS(SELECT 1 FROM payment_activity_index x
+      JOIN portfolio_entries e ON e.agent_id=x.agent_id AND e.id=x.entry_id
+      JOIN gmail_reports r ON r.email=e.agent_id AND r.message_id=e.message_id
+      LEFT JOIN portfolio_imports p ON p.agent_id=e.agent_id AND p.message_id=e.message_id
+      WHERE x.group_key IS NULL AND x.dispatched_at<? AND e.generation=COALESCE(p.active_generation,0)
+        AND r.report_type IN ('Commission bill','Premium due list'))`,
+    now, now, now - 600000, now, now, now, now - 600000);
+  return Boolean(jobs);
+}
 export async function scheduledWork(env, now = Date.now()) {
   const db = env.DB, date = new Date(now);
   try { await indexPolicyPrefixes(env); }
@@ -22,14 +48,16 @@ export async function scheduledWork(env, now = Date.now()) {
   }
   let state = await one(db, 'SELECT * FROM scheduler_state WHERE id=1');
   // Continue initial imports and extraction upgrades between monthly cycles.
-  if (policyTick && !state.policy_active) {
+  if (policyTick && !state.policy_active && state.catalog_check_at <= now) {
     const initialized = await one(db, 'SELECT COUNT(*) AS n FROM sources WHERE last_success_at IS NOT NULL');
     const pendingUpgrade = await one(db, `SELECT COUNT(*) AS n FROM plans WHERE
       (next_detail_at<=? AND COALESCE(json_extract(details_json,'$.brochureExtractionVersion'),0)<2) OR
       (details_checked_at IS NOT NULL AND detail_failures=0
        AND COALESCE(json_extract(details_json,'$.brochureExtractionVersion'),0)<2
        AND (json_extract(listing_json,'$.productUrl') IS NOT NULL OR json_array_length(listing_json,'$.inlineDocuments')>0))`, now);
-    if (initialized.n < SOURCES.length || pendingUpgrade.n) await runTick(db, now);
+    const pending = initialized.n < SOURCES.length || pendingUpgrade.n;
+    if (pending) await runTick(db, now);
+    await run(db, 'UPDATE scheduler_state SET catalog_check_at=? WHERE id=1', now + (pending ? 300000 : 6 * 3600000));
   }
   if (policyTick && state.policy_active) {
     if (!state.policy_initialized) {
